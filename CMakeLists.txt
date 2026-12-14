@@ -5,7 +5,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_CXX_VISIBILITY_PRESET hidden)
 
-project(OshiVisualWorkbench VERSION 0.3.0)
+project(OshiVisualWorkbench VERSION 0.3.1)
 
 add_library(${PROJECT_NAME} SHARED
     src/main.cpp
