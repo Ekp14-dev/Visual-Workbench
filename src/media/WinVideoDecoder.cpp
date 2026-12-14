@@ -91,8 +91,23 @@ void WinVideoDecoder::run() {
         return;
     }
 
+    ComPtr<IMFAttributes> readerAttributes;
+    hr = MFCreateAttributes(readerAttributes.GetAddressOf(), 1);
+    if (SUCCEEDED(hr)) {
+        // Required by Media Foundation's Source Reader to insert YUV-to-RGB32 conversion.
+        // Without it, H.264 MP4s can open but fail at SetCurrentMediaType(RGB32).
+        hr = readerAttributes->SetUINT32(MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, TRUE);
+    }
+    if (FAILED(hr)) {
+        setError("Could not enable Media Foundation video pixel-format conversion.");
+        MFShutdown();
+        if (shouldUninitializeCOM) CoUninitialize();
+        m_finished.store(true);
+        return;
+    }
+
     ComPtr<IMFSourceReader> reader;
-    hr = MFCreateSourceReaderFromURL(m_file.c_str(), nullptr, reader.GetAddressOf());
+    hr = MFCreateSourceReaderFromURL(m_file.c_str(), readerAttributes.Get(), reader.GetAddressOf());
     if (FAILED(hr) || !reader) {
         setError("Could not open the selected MP4. Use a Windows-supported MP4 codec such as H.264.");
         MFShutdown();
@@ -231,13 +246,19 @@ void WinVideoDecoder::run() {
 
         ComPtr<IMFMediaBuffer> buffer;
         hr = sample->ConvertToContiguousBuffer(buffer.GetAddressOf());
-        if (FAILED(hr) || !buffer) continue;
+        if (FAILED(hr) || !buffer) {
+            setError("Media Foundation returned a video sample without an accessible pixel buffer.");
+            break;
+        }
 
         BYTE* source = nullptr;
         DWORD maxLength = 0;
         DWORD currentLength = 0;
         hr = buffer->Lock(&source, &maxLength, &currentLength);
-        if (FAILED(hr) || !source) continue;
+        if (FAILED(hr) || !source) {
+            setError("Could not lock the decoded video frame's pixel buffer.");
+            break;
+        }
 
         const std::uint64_t required = static_cast<std::uint64_t>(sourceStride) * height;
         if (currentLength < required) {
