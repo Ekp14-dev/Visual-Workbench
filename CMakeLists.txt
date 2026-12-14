@@ -20,6 +20,13 @@ endif()
 add_subdirectory($ENV{GEODE_SDK} ${CMAKE_CURRENT_BINARY_DIR}/geode)
 setup_geode_mod(${PROJECT_NAME})
 
+# Geode normally stages required API headers in build/geode-deps. Keep the
+# Eclipse v1.9.4 header-only API in the source tree as a deterministic fallback
+# for CI builds where that dependency cache is not populated.
+target_include_directories(${PROJECT_NAME} PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/include"
+)
+
 if (WIN32)
     # setup_geode_mod links geode-sdk using CMake's plain signature, so keep
     # this call plain as well (CMake does not allow mixing the two signatures).
