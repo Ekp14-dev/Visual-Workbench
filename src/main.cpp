@@ -481,6 +481,14 @@ private:
         if (!cocos2d::CCLayer::init()) return false;
         m_fallbackBackground = fallbackBackground;
         m_paths = std::move(paths);
+
+        // Give this background layer an explicit bottom-left origin and viewport-sized space.
+        // That keeps the centered sprite from inheriting an unexpected layer anchor/offset.
+        const auto winSize = cocos2d::CCDirector::sharedDirector()->getWinSize();
+        setContentSize(winSize);
+        setAnchorPoint({0.f, 0.f});
+        setPosition({0.f, 0.f});
+
         ensureFolders();
         g_menuMediaLayer = this;
         scheduleUpdate();
@@ -644,12 +652,12 @@ private:
             m_videoFrameReported = true;
         }
 
-        const auto winSize = cocos2d::CCDirector::sharedDirector()->getWinSize();
-        const float widthScale = winSize.width / static_cast<float>(frame.width);
+        const auto viewportSize = getContentSize();
+        const float widthScale = viewportSize.width / static_cast<float>(frame.width);
         // Match the video's left and right edges to the viewport. Keeping the sprite centered
         // lets the viewport crop excess height from the middle of the frame.
         m_sprite->setScale(widthScale);
-        m_sprite->setPosition({winSize.width / 2.f, winSize.height / 2.f});
+        m_sprite->setPosition({viewportSize.width / 2.f, viewportSize.height / 2.f});
         if (m_fallbackBackground) m_fallbackBackground->setVisible(false);
     }
 
