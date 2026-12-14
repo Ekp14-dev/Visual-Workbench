@@ -645,11 +645,10 @@ private:
         }
 
         const auto winSize = cocos2d::CCDirector::sharedDirector()->getWinSize();
-        const float sx = winSize.width / static_cast<float>(frame.width);
-        const float sy = winSize.height / static_cast<float>(frame.height);
-        // Uniform cover scaling keeps the video centered and fills the viewport without distortion.
-        // Any excess at the edges is cropped naturally by the game viewport.
-        m_sprite->setScale(std::max(sx, sy));
+        const float widthScale = winSize.width / static_cast<float>(frame.width);
+        // Match the video's left and right edges to the viewport. Keeping the sprite centered
+        // lets the viewport crop excess height from the middle of the frame.
+        m_sprite->setScale(widthScale);
         m_sprite->setPosition({winSize.width / 2.f, winSize.height / 2.f});
         if (m_fallbackBackground) m_fallbackBackground->setVisible(false);
     }
