@@ -1,0 +1,38 @@
+{
+    "geode": "5.11.2",
+    "gd": {
+        "win": "2.2081"
+    },
+    "id": "oshi.visual-workbench",
+    "name": "Oshi Visual Workbench",
+    "version": "v0.3.0",
+    "developer": "Oshi No Ko",
+    "description": "Fonds vidéo et audio du menu, avec un onglet optionnel dans Eclipse.",
+    "early-load": true,
+    "dependencies": {
+        "eclipse.eclipse-menu": {
+            "version": "=v1.9.4",
+            "required": false
+        }
+    },
+    "tags": [
+        "offline",
+        "interface",
+        "customization"
+    ],
+    "settings": {
+        "texture-overrides": {
+            "type": "bool",
+            "name": "Activer le remplacement des textures",
+            "description": "Monte le dossier de textures locales avant le chargement des ressources. Redémarrez le jeu après une modification.",
+            "default": true
+        },
+        "open-menu": {
+            "type": "keybind",
+            "name": "Ouvrir le panneau Video / MP3",
+            "description": "Afficher ou masquer l'interface. La touche par défaut est O; reconfigurez-la ici si nécessaire.",
+            "default": "O",
+            "category": "universal"
+        }
+    }
+}
