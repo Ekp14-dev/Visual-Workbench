@@ -634,6 +634,9 @@ private:
             ));
             texture->release(); // Drop our temporary reference; the sprite owns the remaining one.
         }
+        // The raw frame is vertically inverted when rendered as a Cocos texture.
+        // Flip only the sprite so the video is displayed upright.
+        m_sprite->setFlipY(true);
         m_sprite->setVisible(true);
         if (!m_videoFrameReported) {
             log::info("Displayed first frame of menu video: {}.", utils::string::pathToString(m_videoFile));
@@ -644,6 +647,8 @@ private:
         const auto winSize = cocos2d::CCDirector::sharedDirector()->getWinSize();
         const float sx = winSize.width / static_cast<float>(frame.width);
         const float sy = winSize.height / static_cast<float>(frame.height);
+        // Uniform cover scaling keeps the video centered and fills the viewport without distortion.
+        // Any excess at the edges is cropped naturally by the game viewport.
         m_sprite->setScale(std::max(sx, sy));
         m_sprite->setPosition({winSize.width / 2.f, winSize.height / 2.f});
         if (m_fallbackBackground) m_fallbackBackground->setVisible(false);
@@ -862,6 +867,7 @@ class $modify(MenuLayer) {
         auto* fallback = this->getChildByID("background");
         if (!fallback) fallback = this->getChildByID("main-menu-bg");
         const int backgroundZOrder = fallback ? fallback->getZOrder() : -10;
+        const int videoZOrder = backgroundZOrder - 1;
         if (!fallback) {
             log::warn("Could not find MenuLayer background node 'background' or 'main-menu-bg'.");
         } else {
@@ -870,8 +876,9 @@ class $modify(MenuLayer) {
 
         auto* mediaLayer = MenuMediaLayer::create(fallback, getPaths());
         if (mediaLayer) {
-            // Match the original background's depth so no sibling background can cover the video.
-            this->addChild(mediaLayer, backgroundZOrder);
+            // Keep the video behind the original background depth so menu buttons and other UI
+            // render above it. The original fallback is hidden once a video frame is ready.
+            this->addChild(mediaLayer, videoZOrder);
         }
         return true;
     }
