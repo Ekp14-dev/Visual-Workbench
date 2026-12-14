@@ -6,8 +6,6 @@
 #include <Geode/binding/FMODAudioEngine.hpp>
 #include <Geode/cocos/platform/CCFileUtils.h>
 #include <Geode/cocos/layers_scenes_transitions_nodes/CCLayer.h>
-#include <Geode/cocos/label_nodes/CCLabelBMFont.h>
-#include <Geode/cocos/menu_nodes/CCMenu.h>
 #include <Geode/cocos/sprite_nodes/CCSprite.h>
 #include <Geode/cocos/textures/CCTexture2D.h>
 #include <Geode/loader/GameEvent.hpp>
@@ -27,6 +25,7 @@
 #include <iomanip>
 #include <iterator>
 #include <memory>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -38,12 +37,13 @@ using namespace geode::prelude;
 
 namespace {
 constexpr char kTexturePackId[] = "oshi.visual-workbench.local-overrides";
-constexpr char kOverlayId[] = "oshi-visual-workbench-overlay";
 constexpr char kTextureFolderNote[] =
     "Drop replacement PNG/PLIST files here using their original resource names.\n"
     "For mod assets, create a subfolder named with the exact Geode mod ID.\n"
     "Restart Geometry Dash after editing files.\n";
-constexpr std::size_t kFilesPerPage = 6;
+constexpr std::size_t kEclipseFilesPerPage = 6;
+constexpr char kEclipseRepeatToggleId[] = "oshi.visual-workbench.video-repeat";
+constexpr char kEclipseMp3ToggleId[] = "oshi.visual-workbench.use-mp3";
 
 struct WorkbenchPaths {
     std::filesystem::path root;
@@ -56,6 +56,25 @@ struct WorkbenchPaths {
 
 class MenuMediaLayer;
 MenuMediaLayer* g_menuMediaLayer = nullptr;
+
+using EclipseLabel = eclipse::components::Label;
+std::vector<std::filesystem::path> g_eclipseVideos;
+std::vector<std::filesystem::path> g_eclipseMp3s;
+std::vector<EclipseLabel> g_eclipseVideoSlotLabels;
+std::vector<EclipseLabel> g_eclipseMp3SlotLabels;
+std::optional<EclipseLabel> g_eclipseVideoSelectionLabel;
+std::optional<EclipseLabel> g_eclipseVideoPageLabel;
+std::optional<EclipseLabel> g_eclipseVideoStatusLabel;
+std::optional<EclipseLabel> g_eclipseMp3SelectionLabel;
+std::optional<EclipseLabel> g_eclipseMp3PageLabel;
+std::size_t g_eclipseVideoPage = 0;
+std::size_t g_eclipseMp3Page = 0;
+std::string g_eclipseVideoStatus = "Aucune vidéo sélectionnée; fond Geometry Dash normal.";
+bool g_eclipseTabRegistered = false;
+
+void updateEclipseMediaLabels();
+void refreshEclipseMediaLists();
+void setEclipseVideoStatus(std::string status);
 
 WorkbenchPaths getPaths() {
     const auto root = Mod::get()->getConfigDir();
@@ -162,6 +181,105 @@ std::filesystem::path selectedMp3File(WorkbenchPaths const& paths) {
     return selectedFile("selected-mp3", paths.mp3s);
 }
 
+
+std::string compactMediaName(std::filesystem::path const& path, std::size_t maxBytes = 48) {
+    auto name = utils::string::pathToString(path.filename());
+    if (name.size() > maxBytes && maxBytes > 3) {
+        name = name.substr(0, maxBytes - 3) + "...";
+    }
+    return name;
+}
+
+std::size_t mediaPageCount(std::size_t count) {
+    return std::max<std::size_t>(1, (count + kEclipseFilesPerPage - 1) / kEclipseFilesPerPage);
+}
+
+void updateEclipseMediaLabels() {
+    const auto videoPages = mediaPageCount(g_eclipseVideos.size());
+    const auto mp3Pages = mediaPageCount(g_eclipseMp3s.size());
+    g_eclipseVideoPage = std::min(g_eclipseVideoPage, videoPages - 1);
+    g_eclipseMp3Page = std::min(g_eclipseMp3Page, mp3Pages - 1);
+
+    const auto savedVideo = Mod::get()->getSavedValue<std::string>("selected-video", "");
+    const auto currentVideo = selectedVideoFile(getPaths());
+    if (g_eclipseVideoSelectionLabel) {
+        if (savedVideo.empty()) {
+            g_eclipseVideoSelectionLabel->setText("Vidéo sélectionnée : fond Geometry Dash normal");
+        } else if (currentVideo.empty()) {
+            g_eclipseVideoSelectionLabel->setText("Vidéo sélectionnée : fichier introuvable - " + savedVideo);
+        } else {
+            g_eclipseVideoSelectionLabel->setText("Vidéo sélectionnée : " + compactMediaName(currentVideo));
+        }
+    }
+    if (g_eclipseVideoPageLabel) {
+        g_eclipseVideoPageLabel->setText(
+            "Vidéos - page " + std::to_string(g_eclipseVideoPage + 1) + "/" +
+            std::to_string(videoPages) + " - " + std::to_string(g_eclipseVideos.size()) + " MP4"
+        );
+    }
+    for (std::size_t slot = 0; slot < g_eclipseVideoSlotLabels.size(); ++slot) {
+        const auto index = g_eclipseVideoPage * kEclipseFilesPerPage + slot;
+        std::string text = "Vidéo " + std::to_string(slot + 1) + " : ";
+        if (index < g_eclipseVideos.size()) {
+            const auto filename = utils::string::pathToString(g_eclipseVideos[index].filename());
+            text += filename == savedVideo ? "> " : "  ";
+            text += compactMediaName(g_eclipseVideos[index], 44);
+        } else {
+            text += "(vide)";
+        }
+        g_eclipseVideoSlotLabels[slot].setText(std::move(text));
+    }
+
+    const auto savedMp3 = Mod::get()->getSavedValue<std::string>("selected-mp3", "");
+    const auto currentMp3 = selectedMp3File(getPaths());
+    if (g_eclipseMp3SelectionLabel) {
+        if (savedMp3.empty()) {
+            g_eclipseMp3SelectionLabel->setText("MP3 sélectionné : aucun");
+        } else if (currentMp3.empty()) {
+            g_eclipseMp3SelectionLabel->setText("MP3 sélectionné : fichier introuvable - " + savedMp3);
+        } else {
+            g_eclipseMp3SelectionLabel->setText("MP3 sélectionné : " + compactMediaName(currentMp3));
+        }
+    }
+    if (g_eclipseMp3PageLabel) {
+        g_eclipseMp3PageLabel->setText(
+            "Fichiers MP3 - page " + std::to_string(g_eclipseMp3Page + 1) + "/" +
+            std::to_string(mp3Pages) + " - " + std::to_string(g_eclipseMp3s.size()) + " fichiers"
+        );
+    }
+    for (std::size_t slot = 0; slot < g_eclipseMp3SlotLabels.size(); ++slot) {
+        const auto index = g_eclipseMp3Page * kEclipseFilesPerPage + slot;
+        std::string text = "MP3 " + std::to_string(slot + 1) + " : ";
+        if (index < g_eclipseMp3s.size()) {
+            const auto filename = utils::string::pathToString(g_eclipseMp3s[index].filename());
+            text += filename == savedMp3 ? "> " : "  ";
+            text += compactMediaName(g_eclipseMp3s[index], 44);
+        } else {
+            text += "(vide)";
+        }
+        g_eclipseMp3SlotLabels[slot].setText(std::move(text));
+    }
+    if (g_eclipseVideoStatusLabel) {
+        g_eclipseVideoStatusLabel->setText("État vidéo : " + g_eclipseVideoStatus);
+    }
+}
+
+void refreshEclipseMediaLists() {
+    ensureFolders();
+    const auto paths = getPaths();
+    g_eclipseVideos = listFiles(paths.videos, ".mp4");
+    g_eclipseMp3s = listFiles(paths.mp3s, ".mp3");
+    updateEclipseMediaLabels();
+    log::info("Eclipse media lists refreshed: {} MP4, {} MP3.", g_eclipseVideos.size(), g_eclipseMp3s.size());
+}
+
+void setEclipseVideoStatus(std::string status) {
+    g_eclipseVideoStatus = std::move(status);
+    if (g_eclipseVideoStatusLabel) {
+        g_eclipseVideoStatusLabel->setText("État vidéo : " + g_eclipseVideoStatus);
+    }
+}
+
 std::filesystem::path audioCachePath(std::filesystem::path const& videoFile, WorkbenchPaths const& paths) {
     const auto source = utils::string::pathToString(videoFile);
     std::uint64_t hash = 14695981039346656037ull;
@@ -187,22 +305,6 @@ bool isFreshAudioCache(std::filesystem::path const& cache, std::filesystem::path
     return !ecCacheTime && !ecSourceTime && cacheTime >= sourceTime;
 }
 
-cocos2d::CCLabelBMFont* makeLabel(
-    std::string const& text,
-    cocos2d::CCPoint position,
-    float scale,
-    cocos2d::ccColor3B color,
-    cocos2d::CCPoint anchor = {0.5f, 0.5f}
-) {
-    auto* label = cocos2d::CCLabelBMFont::create(text.c_str(), "bigFont.fnt");
-    if (!label) return nullptr;
-    label->setScale(scale);
-    label->setColor(color);
-    label->setAnchorPoint(anchor);
-    label->setPosition(position);
-    return label;
-}
-
 class MenuMediaLayer final : public cocos2d::CCLayer {
 public:
     static MenuMediaLayer* create(cocos2d::CCNode* fallbackBackground, WorkbenchPaths paths) {
@@ -219,10 +321,20 @@ public:
         stopPlayback();
     }
 
-    void update(float) override {
+    void update(float dt) override {
+        if (m_videoDecoder && !m_videoFrameReceived && !m_videoErrorReported) {
+            m_videoWaitSeconds += dt;
+            if (m_videoWaitSeconds >= 5.f && !m_videoWaitWarningReported) {
+                m_videoWaitWarningReported = true;
+                log::warn("Menu video: the decoder has not produced a frame after 5 seconds.");
+                setEclipseVideoStatus("Aucune image après 5 s; vérifie le journal Geode.");
+            }
+        }
+
         if (m_videoDecoder) {
             VideoFrameRGBA frame;
             if (m_videoDecoder->takeLatest(frame)) {
+                m_videoFrameReceived = true;
                 showFrame(frame);
                 startPendingAudio();
             }
@@ -230,6 +342,7 @@ public:
             const auto error = m_videoDecoder->getError();
             if (!error.empty() && !m_videoErrorReported) {
                 log::warn("Menu video: {}", error);
+                setEclipseVideoStatus("Échec du décodage : " + error);
                 m_videoErrorReported = true;
                 if (m_fallbackBackground) m_fallbackBackground->setVisible(true);
                 if (m_sprite) m_sprite->setVisible(false);
@@ -293,16 +406,21 @@ public:
         m_videoRepeat = Mod::get()->getSavedValue<bool>("video-repeat", true);
         m_videoErrorReported = false;
         m_videoFrameReported = false;
+        m_videoRenderErrorReported = false;
+        m_videoWaitWarningReported = false;
+        m_videoWaitSeconds = 0.f;
         m_pendingAudioFile.clear();
         m_pendingAudioVideo.clear();
         if (m_sprite) m_sprite->setVisible(false);
         if (m_fallbackBackground) m_fallbackBackground->setVisible(true);
         if (m_videoFile.empty()) {
             log::info("Menu video cleared; using the normal Geometry Dash background.");
+            setEclipseVideoStatus("Aucune vidéo sélectionnée; fond Geometry Dash normal.");
             return;
         }
 
         log::info("Selected menu video: {}", utils::string::pathToString(m_videoFile));
+        setEclipseVideoStatus("Ouverture de " + compactMediaName(m_videoFile) + "; attente de la première image.");
         // Never delay the visual background while an MP4 soundtrack is being extracted.
         startVideoDecoder();
     }
@@ -352,7 +470,10 @@ public:
         if (m_audioStarted) stopOwnedAudio();
         if (m_fallbackBackground) m_fallbackBackground->setVisible(true);
         if (m_sprite) m_sprite->setVisible(false);
-        if (g_menuMediaLayer == this) g_menuMediaLayer = nullptr;
+        if (g_menuMediaLayer == this) {
+            g_menuMediaLayer = nullptr;
+            setEclipseVideoStatus("Arrêté; le menu principal n’est pas actif.");
+        }
     }
 
 private:
@@ -392,9 +513,16 @@ private:
             m_videoDecoder->stop();
             m_videoDecoder.reset();
         }
+        m_videoWaitSeconds = 0.f;
+        m_videoWaitWarningReported = false;
+        m_videoFrameReceived = false;
+        m_videoFrameReported = false;
+        m_videoRenderErrorReported = false;
+        setEclipseVideoStatus("Décodage de " + compactMediaName(m_videoFile) + " avec Media Foundation.");
         m_videoDecoder = std::make_unique<WinVideoDecoder>();
         if (!m_videoDecoder->start(m_videoFile, m_videoRepeat)) {
             log::warn("Could not start the selected menu video.");
+            setEclipseVideoStatus("Impossible de démarrer le décodeur vidéo.");
             m_videoDecoder.reset();
         }
     }
@@ -434,6 +562,7 @@ private:
         const auto videos = listFiles(m_paths.videos, ".mp4");
         if (videos.empty()) {
             Mod::get()->setSavedValue("selected-video", std::string{});
+            refreshEclipseMediaLists();
             reloadAll();
             return;
         }
@@ -447,11 +576,20 @@ private:
             index = (static_cast<std::size_t>(std::distance(videos.begin(), current)) + 1) % videos.size();
         }
         Mod::get()->setSavedValue("selected-video", utils::string::pathToString(videos[index].filename()));
+        refreshEclipseMediaLists();
         reloadAll();
     }
 
     void showFrame(VideoFrameRGBA const& frame) {
-        if (frame.width == 0 || frame.height == 0 || frame.pixels.empty()) return;
+        const auto requiredBytes = static_cast<std::uint64_t>(frame.width) * frame.height * 4;
+        if (frame.width == 0 || frame.height == 0 || frame.pixels.size() < requiredBytes) {
+            if (!m_videoRenderErrorReported) {
+                log::error("Menu video: the decoder returned an incomplete or empty RGBA frame.");
+                setEclipseVideoStatus("Image décodée invalide ou incomplète.");
+                m_videoRenderErrorReported = true;
+            }
+            return;
+        }
 
         auto* texture = new cocos2d::CCTexture2D();
         const auto contentSize = cocos2d::CCSize(
@@ -465,27 +603,41 @@ private:
                 frame.height,
                 contentSize)) {
             texture->release();
+            if (!m_videoRenderErrorReported) {
+                log::error("Menu video: Cocos could not create an RGBA8888 frame texture.");
+                setEclipseVideoStatus("Cocos n’a pas pu créer la texture de l’image.");
+                m_videoRenderErrorReported = true;
+            }
             return;
         }
-        texture->autorelease();
-
         if (!m_sprite) {
             m_sprite = cocos2d::CCSprite::createWithTexture(texture);
-            if (!m_sprite) return;
+            if (!m_sprite) {
+                texture->release();
+                if (!m_videoRenderErrorReported) {
+                    log::error("Menu video: Cocos could not create the background sprite.");
+                    setEclipseVideoStatus("Cocos n’a pas pu créer le sprite d’arrière-plan.");
+                    m_videoRenderErrorReported = true;
+                }
+                return;
+            }
             m_sprite->setAnchorPoint({0.5f, 0.5f});
             addChild(m_sprite, -1);
+            texture->release(); // CCSprite now owns its reference.
         } else {
-            m_sprite->setTexture(texture);
+            m_sprite->setTexture(texture); // CCSprite retains the new texture and releases the previous one.
             m_sprite->setTextureRect(CCRectMake(
                 0.f,
                 0.f,
                 static_cast<float>(frame.width),
                 static_cast<float>(frame.height)
             ));
+            texture->release(); // Drop our temporary reference; the sprite owns the remaining one.
         }
         m_sprite->setVisible(true);
         if (!m_videoFrameReported) {
             log::info("Displayed first frame of menu video: {}.", utils::string::pathToString(m_videoFile));
+            setEclipseVideoStatus("Lecture : " + compactMediaName(m_videoFile));
             m_videoFrameReported = true;
         }
 
@@ -508,379 +660,173 @@ private:
     std::unique_ptr<WinAudioDecoder> m_audioDecoder;
     bool m_videoRepeat = true;
     bool m_videoErrorReported = false;
+    bool m_videoFrameReceived = false;
     bool m_videoFrameReported = false;
+    bool m_videoRenderErrorReported = false;
+    bool m_videoWaitWarningReported = false;
+    float m_videoWaitSeconds = 0.f;
     bool m_audioStarted = false;
 };
 
-class WorkbenchOverlay final : public cocos2d::CCLayer {
-public:
-    static WorkbenchOverlay* create() {
-        auto* layer = new WorkbenchOverlay();
-        if (layer && layer->init()) {
-            layer->autorelease();
-            return layer;
-        }
-        CC_SAFE_DELETE(layer);
-        return nullptr;
-    }
-
-    bool init() override {
-        if (!cocos2d::CCLayer::init()) return false;
-        setID(kOverlayId);
-        if (!ensureFolders()) return false;
-        refreshLists();
-        buildUI();
-        return true;
-    }
-
-    void onExit() override {
-        cocos2d::CCLayer::onExit();
-    }
-
-    void onClose(cocos2d::CCObject*) {
-        removeFromParentAndCleanup(true);
-    }
-
-    void onVideoFolder(cocos2d::CCObject*) {
-        const auto paths = getPaths();
-        ensureFolders();
-        if (!utils::file::openFolder(paths.videos)) {
-            log::warn("Could not open the MP4 folder: {}", utils::string::pathToString(paths.videos));
-        }
-    }
-
-    void onVideoRefresh(cocos2d::CCObject*) {
-        refreshLists();
-        buildUI();
-    }
-
-    void onVideoMode(cocos2d::CCObject*) {
-        const bool current = Mod::get()->getSavedValue<bool>("video-repeat", true);
-        Mod::get()->setSavedValue("video-repeat", !current);
-        if (g_menuMediaLayer) g_menuMediaLayer->reloadAll();
-        buildUI();
-    }
-
-    void onVideoPrev(cocos2d::CCObject*) {
-        if (m_videoPage > 0) --m_videoPage;
-        buildUI();
-    }
-
-    void onVideoNext(cocos2d::CCObject*) {
-        if ((m_videoPage + 1) * kFilesPerPage < m_videos.size()) ++m_videoPage;
-        buildUI();
-    }
-
-    void onVideoSelect(cocos2d::CCObject* sender) {
-        const int tag = static_cast<cocos2d::CCNode*>(sender)->getTag();
-        std::string name;
-        if (tag > 0 && static_cast<std::size_t>(tag - 1) < m_videos.size()) {
-            name = utils::string::pathToString(m_videos[static_cast<std::size_t>(tag - 1)].filename());
-        }
-        Mod::get()->setSavedValue("selected-video", name);
-        if (g_menuMediaLayer) g_menuMediaLayer->reloadAll();
-        buildUI();
-    }
-
-    void onMp3Folder(cocos2d::CCObject*) {
-        const auto paths = getPaths();
-        ensureFolders();
-        if (!utils::file::openFolder(paths.mp3s)) {
-            log::warn("Could not open the MP3 folder: {}", utils::string::pathToString(paths.mp3s));
-        }
-    }
-
-    void onMp3Refresh(cocos2d::CCObject*) {
-        refreshLists();
-        buildUI();
-    }
-
-    void onMp3Prev(cocos2d::CCObject*) {
-        if (m_mp3Page > 0) --m_mp3Page;
-        buildUI();
-    }
-
-    void onMp3Next(cocos2d::CCObject*) {
-        if ((m_mp3Page + 1) * kFilesPerPage < m_mp3s.size()) ++m_mp3Page;
-        buildUI();
-    }
-
-    void onMp3Select(cocos2d::CCObject* sender) {
-        const int tag = static_cast<cocos2d::CCNode*>(sender)->getTag();
-        std::string name;
-        if (tag > 0 && static_cast<std::size_t>(tag - 1) < m_mp3s.size()) {
-            name = utils::string::pathToString(m_mp3s[static_cast<std::size_t>(tag - 1)].filename());
-        }
-        Mod::get()->setSavedValue("selected-mp3", name);
-        const bool useMp3 = Mod::get()->getSavedValue<bool>("use-mp3-override", false);
-        if (useMp3 && g_menuMediaLayer) {
-            g_menuMediaLayer->reloadAudio();
-            m_notice = "Selected MP3 is active.";
-        } else if (!name.empty()) {
-            m_notice = "MP3 selected: switch replacement ON to hear it.";
-        }
-        buildUI();
-    }
-
-    void onMp3Override(cocos2d::CCObject*) {
-        const bool current = Mod::get()->getSavedValue<bool>("use-mp3-override", false);
-        if (!current && selectedMp3File(getPaths()).empty()) {
-            m_notice = "Choose an MP3 first, then enable replacement.";
-            buildUI();
-            return;
-        }
-        Mod::get()->setSavedValue("use-mp3-override", !current);
-        m_notice.clear();
-        if (g_menuMediaLayer) g_menuMediaLayer->reloadAll();
-        buildUI();
-    }
-
-private:
-    void refreshLists() {
-        const auto paths = getPaths();
-        m_videos = listFiles(paths.videos, ".mp4");
-        m_mp3s = listFiles(paths.mp3s, ".mp3");
-        const auto maxVideoPage = m_videos.empty() ? 0u : static_cast<unsigned>((m_videos.size() - 1) / kFilesPerPage);
-        const auto maxMp3Page = m_mp3s.empty() ? 0u : static_cast<unsigned>((m_mp3s.size() - 1) / kFilesPerPage);
-        m_videoPage = std::min(m_videoPage, static_cast<std::size_t>(maxVideoPage));
-        m_mp3Page = std::min(m_mp3Page, static_cast<std::size_t>(maxMp3Page));
-    }
-
-    std::string displayName(std::filesystem::path const& path) const {
-        auto name = utils::string::pathToString(path.filename());
-        constexpr std::size_t kMaxBytes = 30;
-        if (name.size() > kMaxBytes) name = name.substr(0, kMaxBytes - 3) + "...";
-        return name;
-    }
-
-    void addPanel(float x, float y, float width, float height, std::string const& title) {
-        auto* panel = cocos2d::CCLayerColor::create(cocos2d::ccc4(17, 17, 21, 242), width, height);
-        if (!panel) return;
-        panel->setPosition({x, y});
-        addChild(panel, 1);
-
-        auto* bar = cocos2d::CCLayerColor::create(cocos2d::ccc4(174, 38, 181, 255), width, 28.f);
-        if (bar) {
-            bar->setPosition({x, y + height - 28.f});
-            addChild(bar, 2);
-        }
-        if (auto* label = makeLabel(title, {x + width / 2.f, y + height - 14.f}, 0.58f, cocos2d::ccc3(255, 255, 255))) {
-            addChild(label, 3);
-        }
-    }
-
-    void addHint(
-        std::string const& text,
-        cocos2d::CCPoint position,
-        float scale = 0.38f,
-        float maxWidth = 0.f
-    ) {
-        auto* label = makeLabel(text, position, 1.f, cocos2d::ccc3(180, 180, 188));
-        if (!label) return;
-        if (maxWidth <= 0.f) maxWidth = m_defaultPanelTextWidth;
-        const float textWidth = label->getContentSize().width;
-        if (maxWidth > 0.f && textWidth > 0.f) scale = std::min(scale, maxWidth / textWidth);
-        label->setScale(scale);
-        addChild(label, 4);
-    }
-
-    cocos2d::CCMenuItemLabel* addButton(
-        cocos2d::CCMenu* menu,
-        std::string const& text,
-        cocos2d::CCPoint position,
-        cocos2d::SEL_MenuHandler callback,
-        cocos2d::ccColor3B color = cocos2d::ccc3(225, 225, 230),
-        int tag = 0,
-        float scale = 0.48f,
-        float maxWidth = 0.f
-    ) {
-        auto* label = cocos2d::CCLabelBMFont::create(text.c_str(), "bigFont.fnt");
-        if (!label) return nullptr;
-        if (maxWidth <= 0.f) maxWidth = m_defaultPanelTextWidth;
-        const float textWidth = label->getContentSize().width;
-        if (maxWidth > 0.f && textWidth > 0.f) scale = std::min(scale, maxWidth / textWidth);
-        label->setScale(scale);
-        label->setColor(color);
-        auto* item = cocos2d::CCMenuItemLabel::create(label, this, callback);
-        if (!item) return nullptr;
-        item->setTag(tag);
-        item->setPosition(position);
-        menu->addChild(item);
-        return item;
-    }
-
-    void buildUI() {
-        removeAllChildrenWithCleanup(true);
-        const auto winSize = cocos2d::CCDirector::sharedDirector()->getWinSize();
-        auto* dim = cocos2d::CCLayerColor::create(cocos2d::ccc4(0, 0, 0, 86), winSize.width, winSize.height);
-        if (dim) addChild(dim, 0);
-
-        const float fullWidth = std::min(900.f, winSize.width - 36.f);
-        const float panelHeight = std::min(560.f, winSize.height - 36.f);
-        const float gap = 12.f;
-        const float panelWidth = (fullWidth - gap) / 2.f;
-        m_defaultPanelTextWidth = std::max(120.f, panelWidth - 36.f);
-        const float x1 = (winSize.width - fullWidth) / 2.f;
-        const float y = (winSize.height - panelHeight) / 2.f;
-        const float x2 = x1 + panelWidth + gap;
-
-        addPanel(x1, y, panelWidth, panelHeight, "VIDEO");
-        addPanel(x2, y, panelWidth, panelHeight, "MP3");
-
-        auto* menu = cocos2d::CCMenu::create();
-        if (!menu) return;
-        menu->setPosition({0.f, 0.f});
-        addChild(menu, 20);
-
-        const float controlScale = panelWidth < 330.f ? 0.28f : 0.32f;
-        const float top = y + panelHeight;
-        const float leftInset = x1 + 18.f;
-        const float rightInset = x2 + 18.f;
-        const float rowRight1 = x1 + panelWidth - 18.f;
-        const float rowRight2 = x2 + panelWidth - 18.f;
-        const float center1 = x1 + panelWidth / 2.f;
-        const float center2 = x2 + panelWidth / 2.f;
-
-        // A small close control at the far-right end of the MP3 title bar.
-        addButton(menu, "X", {rowRight2 - 2.f, top - 14.f}, menu_selector(WorkbenchOverlay::onClose),
-                  cocos2d::ccc3(255, 255, 255), 0, 0.52f);
-
-        addButton(menu, "Open MP4 folder", {center1 - panelWidth * 0.22f, top - 52.f},
-                  menu_selector(WorkbenchOverlay::onVideoFolder), cocos2d::ccc3(240, 235, 245), 0, controlScale,
-                  panelWidth * 0.38f);
-        addButton(menu, "Refresh", {center1 + panelWidth * 0.22f, top - 52.f},
-                  menu_selector(WorkbenchOverlay::onVideoRefresh), cocos2d::ccc3(150, 235, 160), 0, controlScale,
-                  panelWidth * 0.24f);
-        addHint("Add .mp4 files, then refresh the list", {center1, top - 73.f}, 0.34f);
-
-        const bool repeatVideo = Mod::get()->getSavedValue<bool>("video-repeat", true);
-        const auto modeText = repeatVideo ? "End: repeat this video" : "End: play next (playlist)";
-        addButton(menu, modeText, {center1, top - 99.f}, menu_selector(WorkbenchOverlay::onVideoMode),
-                  cocos2d::ccc3(190, 225, 255), 0, controlScale);
-        addHint("Select a row to use it as the menu background", {center1, top - 123.f}, 0.33f);
-
-        const auto selectedVideo = Mod::get()->getSavedValue<std::string>("selected-video", "");
-        const float videoListTop = top - 151.f;
-        const float fileScale = panelWidth < 330.f ? 0.24f : 0.28f;
-        addButton(menu, "[ ] No video (normal background)", {center1, videoListTop},
-                  menu_selector(WorkbenchOverlay::onVideoSelect),
-                  selectedVideo.empty() ? cocos2d::ccc3(92, 245, 116) : cocos2d::ccc3(205, 205, 210),
-                  0, fileScale);
-        if (m_videos.empty()) {
-            addHint("No .mp4 files found", {center1, videoListTop - 34.f}, 0.39f);
-        } else {
-            const std::size_t videoStart = m_videoPage * kFilesPerPage;
-            const std::size_t videoEnd = std::min(videoStart + kFilesPerPage, m_videos.size());
-            for (std::size_t i = videoStart; i < videoEnd; ++i) {
-                const auto name = utils::string::pathToString(m_videos[i].filename());
-                const bool selected = (name == selectedVideo);
-                const auto text = std::string(selected ? "> " : "  ") + displayName(m_videos[i]);
-                addButton(menu, text, {center1, videoListTop - 31.f * static_cast<float>(i - videoStart + 1)},
-                          menu_selector(WorkbenchOverlay::onVideoSelect),
-                          selected ? cocos2d::ccc3(92, 245, 116) : cocos2d::ccc3(205, 205, 210),
-                          static_cast<int>(i + 1), fileScale);
-            }
-        }
-        const auto videoPages = std::max<std::size_t>(1, (m_videos.size() + kFilesPerPage - 1) / kFilesPerPage);
-        if (m_videoPage > 0) {
-            addButton(menu, "< Prev", {leftInset + 34.f, y + 25.f}, menu_selector(WorkbenchOverlay::onVideoPrev),
-                      cocos2d::ccc3(210, 210, 215), 0, controlScale);
-        }
-        addHint("Page " + std::to_string(m_videoPage + 1) + "/" + std::to_string(videoPages), {center1, y + 25.f}, 0.36f);
-        if ((m_videoPage + 1) * kFilesPerPage < m_videos.size()) {
-            addButton(menu, "Next >", {rowRight1 - 34.f, y + 25.f}, menu_selector(WorkbenchOverlay::onVideoNext),
-                      cocos2d::ccc3(210, 210, 215), 0, controlScale);
-        }
-
-        addButton(menu, "Open MP3 folder", {center2 - panelWidth * 0.22f, top - 52.f},
-                  menu_selector(WorkbenchOverlay::onMp3Folder), cocos2d::ccc3(240, 235, 245), 0, controlScale,
-                  panelWidth * 0.38f);
-        addButton(menu, "Refresh", {center2 + panelWidth * 0.22f, top - 52.f},
-                  menu_selector(WorkbenchOverlay::onMp3Refresh), cocos2d::ccc3(150, 235, 160), 0, controlScale,
-                  panelWidth * 0.24f);
-        addHint("Add .mp3 files, then refresh the list", {center2, top - 73.f}, 0.34f);
-
-        const bool useMp3 = Mod::get()->getSavedValue<bool>("use-mp3-override", false);
-        addButton(menu, useMp3 ? "Use MP3 instead (MP4 muted): ON" : "Use MP3 instead (MP4 muted): OFF",
-                  {center2, top - 101.f}, menu_selector(WorkbenchOverlay::onMp3Override),
-                  useMp3 ? cocos2d::ccc3(92, 245, 116) : cocos2d::ccc3(205, 205, 210), 0, controlScale);
-        addHint(useMp3 ? "Selected MP3 replaces menuLoop.mp3" : "Default: use MP4 audio, if present",
-                {center2, top - 124.f}, 0.34f);
-        if (!m_notice.empty()) addHint(m_notice, {center2, top - 145.f}, 0.31f);
-
-        const auto selectedMp3 = Mod::get()->getSavedValue<std::string>("selected-mp3", "");
-        const float mp3ListTop = top - 166.f;
-        if (m_mp3s.empty()) {
-            addHint("No .mp3 files found", {center2, mp3ListTop}, 0.39f);
-        } else {
-            const std::size_t mp3Start = m_mp3Page * kFilesPerPage;
-            const std::size_t mp3End = std::min(mp3Start + kFilesPerPage, m_mp3s.size());
-            for (std::size_t i = mp3Start; i < mp3End; ++i) {
-                const auto name = utils::string::pathToString(m_mp3s[i].filename());
-                const bool selected = (name == selectedMp3);
-                const auto text = std::string(selected ? "> " : "  ") + displayName(m_mp3s[i]);
-                addButton(menu, text, {center2, mp3ListTop - 31.f * static_cast<float>(i - mp3Start)},
-                          menu_selector(WorkbenchOverlay::onMp3Select),
-                          selected ? cocos2d::ccc3(92, 245, 116) : cocos2d::ccc3(205, 205, 210),
-                          static_cast<int>(i + 1), fileScale);
-            }
-        }
-        const auto mp3Pages = std::max<std::size_t>(1, (m_mp3s.size() + kFilesPerPage - 1) / kFilesPerPage);
-        if (m_mp3Page > 0) {
-            addButton(menu, "< Prev", {rightInset + 34.f, y + 25.f}, menu_selector(WorkbenchOverlay::onMp3Prev),
-                      cocos2d::ccc3(210, 210, 215), 0, controlScale);
-        }
-        addHint("Page " + std::to_string(m_mp3Page + 1) + "/" + std::to_string(mp3Pages), {center2, y + 25.f}, 0.36f);
-        if ((m_mp3Page + 1) * kFilesPerPage < m_mp3s.size()) {
-            addButton(menu, "Next >", {rowRight2 - 34.f, y + 25.f}, menu_selector(WorkbenchOverlay::onMp3Next),
-                      cocos2d::ccc3(210, 210, 215), 0, controlScale);
-        }
-    }
-
-    std::vector<std::filesystem::path> m_videos;
-    std::vector<std::filesystem::path> m_mp3s;
-    std::size_t m_videoPage = 0;
-    std::size_t m_mp3Page = 0;
-    std::string m_notice;
-    float m_defaultPanelTextWidth = 0.f;
-};
-
-void toggleWorkbenchOverlay() {
-    auto* director = cocos2d::CCDirector::sharedDirector();
-    auto* scene = director ? director->getRunningScene() : nullptr;
-    if (!scene) return;
-
-    if (auto* existing = scene->getChildByID(kOverlayId)) {
-        existing->removeFromParentAndCleanup(true);
+void selectEclipseVideoSlot(std::size_t slot) {
+    const auto index = g_eclipseVideoPage * kEclipseFilesPerPage + slot;
+    if (index >= g_eclipseVideos.size()) {
+        setEclipseVideoStatus("Aucun MP4 sur cette ligne; actualise la liste.");
         return;
     }
 
-    if (auto* overlay = WorkbenchOverlay::create()) {
-        scene->addChild(overlay, 10000);
+    const auto file = g_eclipseVideos[index];
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(file, ec) || ec) {
+        refreshEclipseMediaLists();
+        setEclipseVideoStatus("Le fichier a disparu; la liste a été actualisée.");
+        return;
+    }
+
+    const auto name = utils::string::pathToString(file.filename());
+    Mod::get()->setSavedValue("selected-video", name);
+    updateEclipseMediaLabels();
+    if (g_menuMediaLayer) {
+        g_menuMediaLayer->reloadAll();
+    } else {
+        setEclipseVideoStatus("Sélection enregistrée. Retourne au menu principal pour lancer la vidéo.");
+    }
+    log::info("Eclipse selected menu video: {}", utils::string::pathToString(file));
+}
+
+void clearEclipseVideo() {
+    Mod::get()->setSavedValue("selected-video", std::string{});
+    updateEclipseMediaLabels();
+    if (g_menuMediaLayer) g_menuMediaLayer->reloadAll();
+    setEclipseVideoStatus("Fond Geometry Dash normal sélectionné.");
+}
+
+void selectEclipseMp3Slot(std::size_t slot) {
+    const auto index = g_eclipseMp3Page * kEclipseFilesPerPage + slot;
+    if (index >= g_eclipseMp3s.size()) return;
+
+    const auto file = g_eclipseMp3s[index];
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(file, ec) || ec) {
+        refreshEclipseMediaLists();
+        return;
+    }
+
+    Mod::get()->setSavedValue("selected-mp3", utils::string::pathToString(file.filename()));
+    updateEclipseMediaLabels();
+    if (Mod::get()->getSavedValue<bool>("use-mp3-override", false) && g_menuMediaLayer) {
+        g_menuMediaLayer->reloadAudio();
+    }
+}
+
+void clearEclipseMp3() {
+    Mod::get()->setSavedValue("selected-mp3", std::string{});
+    Mod::get()->setSavedValue("use-mp3-override", false);
+    eclipse::config::set(kEclipseMp3ToggleId, false);
+    updateEclipseMediaLabels();
+    if (g_menuMediaLayer) g_menuMediaLayer->reloadAudio();
+}
+
+void openMediaFolder(std::filesystem::path const& folder, char const* description) {
+    ensureFolders();
+    if (!utils::file::openFolder(folder)) {
+        log::warn("Could not open {} folder: {}", description, utils::string::pathToString(folder));
     }
 }
 
 void registerEclipseWorkbenchTab() {
+    if (g_eclipseTabRegistered) return;
+
     auto tab = eclipse::MenuTab::find("Video / MP3");
     tab.addLabel("Oshi Visual Workbench");
-    tab.addButton("Open Video / MP3 selector", [] {
-        toggleWorkbenchOverlay();
-    }).setDescription("Select a menu background video and soundtrack.");
-    tab.addButton("Open MP4 folder", [] {
+    tab.addLabel("Les commandes MP4 et MP3 sont ici, sans panneau séparé ni touche O.");
+    tab.addButton("Ouvrir le dossier des vidéos MP4", [] {
         const auto paths = getPaths();
-        ensureFolders();
-        if (!utils::file::openFolder(paths.videos)) {
-            log::warn("Could not open the MP4 folder: {}", utils::string::pathToString(paths.videos));
-        }
-    });
-    tab.addButton("Open MP3 folder", [] {
+        openMediaFolder(paths.videos, "MP4");
+    }).setDescription("Ouvre le dossier media/videos du mod.");
+    tab.addButton("Ouvrir le dossier de musique MP3", [] {
         const auto paths = getPaths();
-        ensureFolders();
-        if (!utils::file::openFolder(paths.mp3s)) {
-            log::warn("Could not open the MP3 folder: {}", utils::string::pathToString(paths.mp3s));
-        }
+        openMediaFolder(paths.mp3s, "MP3");
+    }).setDescription("Ouvre le dossier media/mp3 du mod.");
+    tab.addButton("Actualiser les listes de médias", [] {
+        refreshEclipseMediaLists();
+    }).setDescription("Actualise les dossiers après l’ajout ou la suppression de fichiers.");
+
+    g_eclipseVideoSelectionLabel = tab.addLabel("Vidéo sélectionnée : fond Geometry Dash normal");
+    g_eclipseVideoStatusLabel = tab.addLabel("État vidéo : " + g_eclipseVideoStatus);
+    g_eclipseVideoPageLabel = tab.addLabel("Vidéos - page 1/1 - 0 MP4");
+    g_eclipseVideoSlotLabels.clear();
+    g_eclipseVideoSlotLabels.reserve(kEclipseFilesPerPage);
+    for (std::size_t slot = 0; slot < kEclipseFilesPerPage; ++slot) {
+        g_eclipseVideoSlotLabels.push_back(tab.addLabel("Vidéo " + std::to_string(slot + 1) + " : (vide)"));
+        tab.addButton("Sélectionner la vidéo " + std::to_string(slot + 1), [slot] {
+            selectEclipseVideoSlot(slot);
+        }).setDescription("Sélectionne le fichier MP4 indiqué sur la ligne au-dessus.");
+    }
+    tab.addButton("Page précédente (vidéos)", [] {
+        if (g_eclipseVideoPage > 0) --g_eclipseVideoPage;
+        updateEclipseMediaLabels();
     });
+    tab.addButton("Page suivante (vidéos)", [] {
+        if ((g_eclipseVideoPage + 1) * kEclipseFilesPerPage < g_eclipseVideos.size()) ++g_eclipseVideoPage;
+        updateEclipseMediaLabels();
+    });
+    tab.addButton("Utiliser le fond Geometry Dash normal", [] {
+        clearEclipseVideo();
+    }).setDescription("Efface la sélection vidéo et restaure le fond normal du menu.");
+
+    auto repeatToggle = tab.addToggle(kEclipseRepeatToggleId, "Répéter la vidéo sélectionnée", [](bool repeat) {
+        Mod::get()->setSavedValue("video-repeat", repeat);
+        if (g_menuMediaLayer) g_menuMediaLayer->reloadVideo();
+    });
+    repeatToggle.setDescription("Désactivé : passer au MP4 suivant à la fin de la vidéo.");
+    eclipse::config::set(repeatToggle.getID(), Mod::get()->getSavedValue<bool>("video-repeat", true));
+
+    g_eclipseMp3SelectionLabel = tab.addLabel("MP3 sélectionné : aucun");
+    g_eclipseMp3PageLabel = tab.addLabel("Fichiers MP3 - page 1/1 - 0 fichiers");
+    g_eclipseMp3SlotLabels.clear();
+    g_eclipseMp3SlotLabels.reserve(kEclipseFilesPerPage);
+    for (std::size_t slot = 0; slot < kEclipseFilesPerPage; ++slot) {
+        g_eclipseMp3SlotLabels.push_back(tab.addLabel("MP3 " + std::to_string(slot + 1) + " : (vide)"));
+        tab.addButton("Sélectionner le MP3 " + std::to_string(slot + 1), [slot] {
+            selectEclipseMp3Slot(slot);
+        }).setDescription("Sélectionne le fichier MP3 indiqué sur la ligne au-dessus.");
+    }
+    tab.addButton("Page précédente (MP3)", [] {
+        if (g_eclipseMp3Page > 0) --g_eclipseMp3Page;
+        updateEclipseMediaLabels();
+    });
+    tab.addButton("Page suivante (MP3)", [] {
+        if ((g_eclipseMp3Page + 1) * kEclipseFilesPerPage < g_eclipseMp3s.size()) ++g_eclipseMp3Page;
+        updateEclipseMediaLabels();
+    });
+    tab.addButton("Effacer la sélection MP3", [] {
+        clearEclipseMp3();
+    });
+
+    auto mp3Toggle = tab.addToggle(kEclipseMp3ToggleId, "Utiliser le MP3 sélectionné à la place du son vidéo", [](bool enabled) {
+        if (enabled && selectedMp3File(getPaths()).empty()) {
+            Mod::get()->setSavedValue("use-mp3-override", false);
+            eclipse::config::set(kEclipseMp3ToggleId, false);
+            setEclipseVideoStatus("Sélectionne un MP3 avant d’activer le remplacement audio.");
+            log::warn("Select an MP3 in the Eclipse tab before enabling the MP3 override.");
+            return;
+        }
+        Mod::get()->setSavedValue("use-mp3-override", enabled);
+        if (g_menuMediaLayer) g_menuMediaLayer->reloadAudio();
+    });
+    mp3Toggle.setDescription("Désactivé : utiliser la piste audio du MP4 si elle existe.");
+    bool mp3Enabled = Mod::get()->getSavedValue<bool>("use-mp3-override", false);
+    if (mp3Enabled && selectedMp3File(getPaths()).empty()) {
+        mp3Enabled = false;
+        Mod::get()->setSavedValue("use-mp3-override", false);
+    }
+    eclipse::config::set(mp3Toggle.getID(), mp3Enabled);
+
+    refreshEclipseMediaLists();
+    g_eclipseTabRegistered = true;
 }
+
 } // namespace
 
 $on_mod(Loaded) {
@@ -897,15 +843,7 @@ $on_mod(Loaded) {
 }
 
 $on_game(Loaded) {
-    // Eclipse exposes an optional API; the existing O-key overlay still works without Eclipse.
     registerEclipseWorkbenchTab();
-
-    listenForKeybindSettingPresses(
-        "open-menu",
-        [](Keybind const&, bool down, bool repeat, double) {
-            if (down && !repeat) toggleWorkbenchOverlay();
-        }
-    );
 }
 
 $on_game(Exiting) {
