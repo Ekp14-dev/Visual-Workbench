@@ -1,0 +1,207 @@
+name: Build dual-GD multi-platform bundle
+
+on:
+  workflow_dispatch:
+    inputs:
+      gd2081_mod_version:
+        description: Unique Geode version for the GD 2.2081 package
+        required: true
+        default: v0.4.2
+        type: string
+      gd2091_mod_version:
+        description: Unique Geode version for the GD 2.2091 package
+        required: true
+        default: v0.5.0
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  build-platform:
+    name: GD ${{ matrix.gd }} · ${{ matrix.platform_name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - gd: "2.2081"
+            gd_key: "22081"
+            geode_major: "5"
+            mod_version_input: gd2081_mod_version
+            platform_name: Windows x64
+            platform: Win64
+            platform_id: win64
+            runner: windows-latest
+          - gd: "2.2081"
+            gd_key: "22081"
+            geode_major: "5"
+            mod_version_input: gd2081_mod_version
+            platform_name: macOS
+            platform: MacOS
+            platform_id: macos
+            runner: macos-latest
+          - gd: "2.2081"
+            gd_key: "22081"
+            geode_major: "5"
+            mod_version_input: gd2081_mod_version
+            platform_name: iOS
+            platform: iOS
+            platform_id: ios
+            runner: macos-latest
+          - gd: "2.2081"
+            gd_key: "22081"
+            geode_major: "5"
+            mod_version_input: gd2081_mod_version
+            platform_name: Android 32-bit
+            platform: Android32
+            platform_id: android32
+            runner: ubuntu-latest
+            android_min_sdk: 24
+          - gd: "2.2081"
+            gd_key: "22081"
+            geode_major: "5"
+            mod_version_input: gd2081_mod_version
+            platform_name: Android 64-bit
+            platform: Android64
+            platform_id: android64
+            runner: ubuntu-latest
+            android_min_sdk: 24
+          - gd: "2.2091"
+            gd_key: "22091"
+            geode_major: "6"
+            mod_version_input: gd2091_mod_version
+            platform_name: Windows x64
+            platform: Win64
+            platform_id: win64
+            runner: windows-latest
+          - gd: "2.2091"
+            gd_key: "22091"
+            geode_major: "6"
+            mod_version_input: gd2091_mod_version
+            platform_name: macOS
+            platform: MacOS
+            platform_id: macos
+            runner: macos-latest
+          - gd: "2.2091"
+            gd_key: "22091"
+            geode_major: "6"
+            mod_version_input: gd2091_mod_version
+            platform_name: iOS
+            platform: iOS
+            platform_id: ios
+            runner: macos-latest
+          - gd: "2.2091"
+            gd_key: "22091"
+            geode_major: "6"
+            mod_version_input: gd2091_mod_version
+            platform_name: Android 32-bit
+            platform: Android32
+            platform_id: android32
+            runner: ubuntu-latest
+            android_min_sdk: 24
+          - gd: "2.2091"
+            gd_key: "22091"
+            geode_major: "6"
+            mod_version_input: gd2091_mod_version
+            platform_name: Android 64-bit
+            platform: Android64
+            platform_id: android64
+            runner: ubuntu-latest
+            android_min_sdk: 24
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Generate target metadata in the disposable runner
+        shell: bash
+        env:
+          GD_VERSION: ${{ matrix.gd }}
+          MOD_VERSION: ${{ inputs[matrix.mod_version_input] }}
+        run: >-
+          python tools/prepare_target_metadata.py
+          --gd-version "$GD_VERSION"
+          --mod-version "$MOD_VERSION"
+          --in-place
+
+      - name: Build target with the matching Geode SDK
+        id: build
+        uses: geode-sdk/build-geode-mod@main
+        with:
+          sdk: given
+          target: ${{ matrix.platform }}
+          combine: false
+          configure-args: -DVWB_GEODE_MAJOR=${{ matrix.geode_major }}
+          android-min-sdk: ${{ matrix.android_min_sdk || '24' }}
+
+      - name: Stage the target package
+        shell: bash
+        run: >-
+          python tools/stage_geode.py
+          --source '${{ steps.build.outputs.build-output }}'
+          --output 'dist/oshi.visual-workbench-${{ matrix.gd_key }}-${{ matrix.platform_id }}.geode'
+
+      - name: Upload platform package
+        uses: actions/upload-artifact@v4
+        with:
+          name: geode-${{ matrix.gd_key }}-${{ matrix.platform_id }}
+          path: dist/oshi.visual-workbench-${{ matrix.gd_key }}-${{ matrix.platform_id }}.geode
+          if-no-files-found: error
+          retention-days: 3
+
+  combine-and-bundle:
+    name: Combine platform builds and create one ZIP
+    runs-on: ubuntu-latest
+    needs: build-platform
+    steps:
+      - name: Check out packaging tools
+        uses: actions/checkout@v4
+
+      - name: Run synthetic packaging regressions
+        run: python -m unittest discover -s tests -v
+
+      - name: Download all platform packages
+        uses: actions/download-artifact@v4
+        with:
+          pattern: geode-*
+          path: dist/platform-geodes
+          merge-multiple: false
+
+      - name: Combine five platform binaries per Geometry Dash version
+        shell: bash
+        run: |
+          set -euo pipefail
+          for target in 22081 22091; do
+            case "$target" in
+              22081) gd='2.2081' ;;
+              22091) gd='2.2091' ;;
+            esac
+            python tools/combine_platform_geodes.py \
+              --gd-version "$gd" \
+              --output "dist/universal/oshi.visual-workbench-GD-${gd}.geode" \
+              --win64 "dist/platform-geodes/geode-${target}-win64" \
+              --macos "dist/platform-geodes/geode-${target}-macos" \
+              --ios "dist/platform-geodes/geode-${target}-ios" \
+              --android32 "dist/platform-geodes/geode-${target}-android32" \
+              --android64 "dist/platform-geodes/geode-${target}-android64"
+          done
+
+      - name: Validate and package both .geode files into one ZIP
+        shell: bash
+        run: >-
+          python tools/package_dual_gd_release.py
+          --gd2081 'dist/universal/oshi.visual-workbench-GD-2.2081.geode'
+          --gd2091 'dist/universal/oshi.visual-workbench-GD-2.2091.geode'
+          --output 'dist/Visual-Workbench-multi-platform.zip'
+
+      - name: Upload the single bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: Visual-Workbench-multi-platform
+          path: dist/Visual-Workbench-multi-platform.zip
+          if-no-files-found: error
+          retention-days: 30
+
+# This workflow creates a downloadable Actions artifact only. It does not make
+# a GitHub Release or submit either .geode package to the Geode Index.
