@@ -24,6 +24,7 @@
 #include <fstream>
 #include <iomanip>
 #include <iterator>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <sstream>
@@ -305,6 +306,63 @@ bool isFreshAudioCache(std::filesystem::path const& cache, std::filesystem::path
     return !ecCacheTime && !ecSourceTime && cacheTime >= sourceTime;
 }
 
+bool writeFrameDiagnosticBmp(std::filesystem::path const& path, VideoFrameRGBA const& frame) {
+    const auto requiredBytes = static_cast<std::uint64_t>(frame.width) * frame.height * 4;
+    if (frame.width == 0 || frame.height == 0 || frame.pixels.size() < requiredBytes) return false;
+
+    const std::uint64_t rowBytes = static_cast<std::uint64_t>(frame.width) * 3;
+    const std::uint64_t paddedRowBytes = (rowBytes + 3) & ~std::uint64_t(3);
+    const std::uint64_t imageBytes = paddedRowBytes * frame.height;
+    const std::uint64_t fileBytes = 54 + imageBytes;
+    if (fileBytes > std::numeric_limits<std::uint32_t>::max() ||
+        frame.width > static_cast<std::uint32_t>(std::numeric_limits<std::int32_t>::max()) ||
+        frame.height > static_cast<std::uint32_t>(std::numeric_limits<std::int32_t>::max())) {
+        return false;
+    }
+
+    std::ofstream output(path, std::ios::binary | std::ios::trunc);
+    if (!output) return false;
+    const auto writeLittleEndian = [&output](std::uint32_t value, unsigned byteCount) {
+        for (unsigned i = 0; i < byteCount; ++i) {
+            output.put(static_cast<char>((value >> (i * 8)) & 0xff));
+        }
+    };
+
+    output.put('B');
+    output.put('M');
+    writeLittleEndian(static_cast<std::uint32_t>(fileBytes), 4);
+    writeLittleEndian(0, 4);
+    writeLittleEndian(54, 4);
+    writeLittleEndian(40, 4);
+    writeLittleEndian(frame.width, 4);
+    // A negative BMP height marks top-down rows; reverse the decoder's Cocos upload order
+    // so this diagnostic image can be compared upright with the source MP4.
+    writeLittleEndian(static_cast<std::uint32_t>(-static_cast<std::int32_t>(frame.height)), 4);
+    writeLittleEndian(1, 2);
+    writeLittleEndian(24, 2);
+    writeLittleEndian(0, 4);
+    writeLittleEndian(static_cast<std::uint32_t>(imageBytes), 4);
+    writeLittleEndian(2835, 4);
+    writeLittleEndian(2835, 4);
+    writeLittleEndian(0, 4);
+    writeLittleEndian(0, 4);
+
+    std::vector<char> row(static_cast<std::size_t>(paddedRowBytes), 0);
+    for (std::uint32_t y = 0; y < frame.height; ++y) {
+        const auto sourceY = frame.height - 1 - y;
+        const auto* source = frame.pixels.data() + static_cast<std::size_t>(sourceY) * frame.width * 4;
+        for (std::uint32_t x = 0; x < frame.width; ++x) {
+            const auto sourceOffset = static_cast<std::size_t>(x) * 4;
+            const auto destinationOffset = static_cast<std::size_t>(x) * 3;
+            row[destinationOffset + 0] = static_cast<char>(source[sourceOffset + 2]);
+            row[destinationOffset + 1] = static_cast<char>(source[sourceOffset + 1]);
+            row[destinationOffset + 2] = static_cast<char>(source[sourceOffset + 0]);
+        }
+        output.write(row.data(), static_cast<std::streamsize>(row.size()));
+    }
+    return output.good();
+}
+
 class MenuMediaLayer final : public cocos2d::CCLayer {
 public:
     static MenuMediaLayer* create(cocos2d::CCNode* fallbackBackground, WorkbenchPaths paths) {
@@ -408,6 +466,8 @@ public:
         m_videoFrameReported = false;
         m_videoRenderErrorReported = false;
         m_videoWaitWarningReported = false;
+        m_videoTransformReported = false;
+        m_videoDumpReported = false;
         m_videoWaitSeconds = 0.f;
         m_pendingAudioFile.clear();
         m_pendingAudioVideo.clear();
@@ -599,8 +659,18 @@ private:
             return;
         }
 
+        if (!m_videoDumpReported) {
+            const auto dumpPath = m_paths.media / "menu-video-decoded-first-frame.bmp";
+            if (writeFrameDiagnosticBmp(dumpPath, frame)) {
+                log::info("Saved upright decoded-video diagnostic frame: {}.", utils::string::pathToString(dumpPath));
+            } else {
+                log::warn("Could not save decoded-video diagnostic frame: {}.", utils::string::pathToString(dumpPath));
+            }
+            m_videoDumpReported = true;
+        }
+
         auto* texture = new cocos2d::CCTexture2D();
-        const auto contentSize = cocos2d::CCSize(
+        const auto inputContentSize = cocos2d::CCSize(
             static_cast<float>(frame.width),
             static_cast<float>(frame.height)
         );
@@ -609,7 +679,7 @@ private:
                 kCCTexture2DPixelFormat_RGBA8888,
                 frame.width,
                 frame.height,
-                contentSize)) {
+                inputContentSize)) {
             texture->release();
             if (!m_videoRenderErrorReported) {
                 log::error("Menu video: Cocos could not create an RGBA8888 frame texture.");
@@ -618,6 +688,12 @@ private:
             }
             return;
         }
+
+        const auto textureContentSize = texture->getContentSize();
+        const auto texturePixelsWide = texture->getPixelsWide();
+        const auto texturePixelsHigh = texture->getPixelsHigh();
+        const auto textureMaxS = texture->getMaxS();
+        const auto textureMaxT = texture->getMaxT();
         if (!m_sprite) {
             m_sprite = cocos2d::CCSprite::createWithTexture(texture);
             if (!m_sprite) {
@@ -629,35 +705,190 @@ private:
                 }
                 return;
             }
-            m_sprite->setAnchorPoint({0.5f, 0.5f});
             addChild(m_sprite, -1);
-            texture->release(); // CCSprite now owns its reference.
         } else {
             m_sprite->setTexture(texture); // CCSprite retains the new texture and releases the previous one.
-            m_sprite->setTextureRect(CCRectMake(
-                0.f,
-                0.f,
-                static_cast<float>(frame.width),
-                static_cast<float>(frame.height)
-            ));
-            texture->release(); // Drop our temporary reference; the sprite owns the remaining one.
         }
-        // The raw frame is vertically inverted when rendered as a Cocos texture.
-        // Flip only the sprite so the video is displayed upright.
+        // CCSprite texture rectangles are expressed in the texture's content units, not assumed
+        // to equal the raw pixel dimensions. Keep its actual local geometry tied to the texture.
+        m_sprite->setTextureRect(CCRectMake(
+            0.f,
+            0.f,
+            textureContentSize.width,
+            textureContentSize.height
+        ));
+        texture->release(); // CCSprite owns the active texture from here on.
+        m_sprite->setAnchorPoint({0.5f, 0.5f});
+        // Preserve the currently verified upright orientation; only the sprite UVs are flipped.
         m_sprite->setFlipY(true);
         m_sprite->setVisible(true);
+
         if (!m_videoFrameReported) {
+            std::uint64_t frameHash = 14695981039346656037ull;
+            for (std::uint8_t byte : frame.pixels) {
+                frameHash ^= byte;
+                frameHash *= 1099511628211ull;
+            }
+            const auto centerOffset = (
+                static_cast<std::size_t>(frame.height / 2) * frame.width + frame.width / 2
+            ) * 4;
+            const auto lastOffset = (static_cast<std::size_t>(frame.height - 1) * frame.width + frame.width - 1) * 4;
+            log::info(
+                "Decoded RGBA frame: {}x{}, bytes={}, FNV64={}, first=({}, {}, {}, {}), center=({}, {}, {}, {}), last=({}, {}, {}, {}).",
+                frame.width,
+                frame.height,
+                frame.pixels.size(),
+                frameHash,
+                static_cast<unsigned>(frame.pixels[0]),
+                static_cast<unsigned>(frame.pixels[1]),
+                static_cast<unsigned>(frame.pixels[2]),
+                static_cast<unsigned>(frame.pixels[3]),
+                static_cast<unsigned>(frame.pixels[centerOffset + 0]),
+                static_cast<unsigned>(frame.pixels[centerOffset + 1]),
+                static_cast<unsigned>(frame.pixels[centerOffset + 2]),
+                static_cast<unsigned>(frame.pixels[centerOffset + 3]),
+                static_cast<unsigned>(frame.pixels[lastOffset + 0]),
+                static_cast<unsigned>(frame.pixels[lastOffset + 1]),
+                static_cast<unsigned>(frame.pixels[lastOffset + 2]),
+                static_cast<unsigned>(frame.pixels[lastOffset + 3])
+            );
             log::info("Displayed first frame of menu video: {}.", utils::string::pathToString(m_videoFile));
             setEclipseVideoStatus("Lecture : " + compactMediaName(m_videoFile));
             m_videoFrameReported = true;
         }
 
-        const auto viewportSize = getContentSize();
-        const float widthScale = viewportSize.width / static_cast<float>(frame.width);
-        // Match the video's left and right edges to the viewport. Keeping the sprite centered
-        // lets the viewport crop excess height from the middle of the frame.
-        m_sprite->setScale(widthScale);
-        m_sprite->setPosition({viewportSize.width / 2.f, viewportSize.height / 2.f});
+        auto* director = cocos2d::CCDirector::sharedDirector();
+        const auto visibleOrigin = director->getVisibleOrigin();
+        const auto visibleSize = director->getVisibleSize();
+        const cocos2d::CCPoint visibleTopRight(
+            visibleOrigin.x + visibleSize.width,
+            visibleOrigin.y + visibleSize.height
+        );
+        const cocos2d::CCPoint visibleBottomRight(
+            visibleOrigin.x + visibleSize.width,
+            visibleOrigin.y
+        );
+        const cocos2d::CCPoint visibleTopLeft(
+            visibleOrigin.x,
+            visibleOrigin.y + visibleSize.height
+        );
+
+        // Convert all four visible-screen corners into this layer's local coordinates so parent
+        // offsets/scales are measured rather than assumed to be zero.
+        const auto localBottomLeft = convertToNodeSpace(visibleOrigin);
+        const auto localTopRight = convertToNodeSpace(visibleTopRight);
+        const auto localBottomRight = convertToNodeSpace(visibleBottomRight);
+        const auto localTopLeft = convertToNodeSpace(visibleTopLeft);
+        const float left = std::min({localBottomLeft.x, localTopRight.x, localBottomRight.x, localTopLeft.x});
+        const float right = std::max({localBottomLeft.x, localTopRight.x, localBottomRight.x, localTopLeft.x});
+        const float bottom = std::min({localBottomLeft.y, localTopRight.y, localBottomRight.y, localTopLeft.y});
+        const float top = std::max({localBottomLeft.y, localTopRight.y, localBottomRight.y, localTopLeft.y});
+        const float viewportWidth = right - left;
+        const float viewportHeight = top - bottom;
+        const auto viewportCenter = cocos2d::CCPoint((left + right) / 2.f, (bottom + top) / 2.f);
+        const auto spriteContentSize = m_sprite->getContentSize();
+        if (viewportWidth <= 0.f || viewportHeight <= 0.f ||
+            spriteContentSize.width <= 0.f || spriteContentSize.height <= 0.f) {
+            if (!m_videoRenderErrorReported) {
+                log::error(
+                    "Menu video: invalid layout sizes; visible-local={}x{}, sprite-content={}x{}.",
+                    viewportWidth,
+                    viewportHeight,
+                    spriteContentSize.width,
+                    spriteContentSize.height
+                );
+                setEclipseVideoStatus("Dimensions de rendu invalides; vérifie le journal Geode.");
+                m_videoRenderErrorReported = true;
+            }
+            return;
+        }
+
+        // Use the sprite's measured local size (after Cocos texture/content scaling), not the
+        // decoder's pixel count. Cover the visible viewport and center the resulting geometry.
+        const float scaleX = viewportWidth / spriteContentSize.width;
+        const float scaleY = viewportHeight / spriteContentSize.height;
+        const float fitScale = std::max(scaleX, scaleY);
+        m_sprite->setScale(fitScale);
+        m_sprite->setPosition(viewportCenter);
+
+        const auto layerSize = getContentSize();
+        const auto layerPosition = getPosition();
+        const auto layerAnchor = getAnchorPoint();
+        const auto layerScaleX = getScaleX();
+        const auto layerScaleY = getScaleY();
+        const auto layerRotation = getRotation();
+        auto* parent = getParent();
+        const auto parentPosition = parent ? parent->getPosition() : cocos2d::CCPoint(0.f, 0.f);
+        const auto parentSize = parent ? parent->getContentSize() : cocos2d::CCSize(0.f, 0.f);
+        const auto parentScaleX = parent ? parent->getScaleX() : 1.f;
+        const auto parentScaleY = parent ? parent->getScaleY() : 1.f;
+        const auto parentRotation = parent ? parent->getRotation() : 0.f;
+        const auto spriteRect = m_sprite->getTextureRect();
+        const auto spriteAnchor = m_sprite->getAnchorPoint();
+        const auto spritePosition = m_sprite->getPosition();
+        const auto worldBottomLeft = m_sprite->convertToWorldSpace(cocos2d::CCPoint(0.f, 0.f));
+        const auto worldTopRight = m_sprite->convertToWorldSpace(
+            cocos2d::CCPoint(spriteContentSize.width, spriteContentSize.height)
+        );
+
+        if (!m_videoTransformReported) {
+            log::info(
+                "Video texture/sprite: decoded={}x{}, texture-pixels={}x{}, texture-content={}x{}, maxUV=({},{}), sprite-content={}x{}, rect={}x{}, scale={}, anchor=({},{}), local-pos=({},{}), world-corners=({},{}..{},{}).",
+                frame.width,
+                frame.height,
+                texturePixelsWide,
+                texturePixelsHigh,
+                textureContentSize.width,
+                textureContentSize.height,
+                textureMaxS,
+                textureMaxT,
+                spriteContentSize.width,
+                spriteContentSize.height,
+                spriteRect.size.width,
+                spriteRect.size.height,
+                fitScale,
+                spriteAnchor.x,
+                spriteAnchor.y,
+                spritePosition.x,
+                spritePosition.y,
+                worldBottomLeft.x,
+                worldBottomLeft.y,
+                worldTopRight.x,
+                worldTopRight.y
+            );
+            log::info(
+                "Video viewport/parents: visible-origin=({},{}), visible={}x{}, local-bounds=({},{}..{},{}), center=({},{}); layer-size={}x{}, pos=({},{}), anchor=({},{}), scale=({},{}), rotation={}; parent-size={}x{}, pos=({},{}), scale=({},{}), rotation={}; requested-scales=({},{}).",
+                visibleOrigin.x,
+                visibleOrigin.y,
+                visibleSize.width,
+                visibleSize.height,
+                left,
+                bottom,
+                right,
+                top,
+                viewportCenter.x,
+                viewportCenter.y,
+                layerSize.width,
+                layerSize.height,
+                layerPosition.x,
+                layerPosition.y,
+                layerAnchor.x,
+                layerAnchor.y,
+                layerScaleX,
+                layerScaleY,
+                layerRotation,
+                parentSize.width,
+                parentSize.height,
+                parentPosition.x,
+                parentPosition.y,
+                parentScaleX,
+                parentScaleY,
+                parentRotation,
+                scaleX,
+                scaleY
+            );
+            m_videoTransformReported = true;
+        }
         if (m_fallbackBackground) m_fallbackBackground->setVisible(false);
     }
 
@@ -676,6 +907,8 @@ private:
     bool m_videoFrameReported = false;
     bool m_videoRenderErrorReported = false;
     bool m_videoWaitWarningReported = false;
+    bool m_videoTransformReported = false;
+    bool m_videoDumpReported = false;
     float m_videoWaitSeconds = 0.f;
     bool m_audioStarted = false;
 };
