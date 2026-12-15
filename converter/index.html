@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#11101a" />
+    <meta name="description" content="Convertisseur local de vidéos pour Visual Workbench : MP4 H.264 + AAC, avec extraction MP3 optionnelle." />
+    <title>Convertisseur média — Visual Workbench</title>
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="topbar">
+        <a class="brand" href="#top" aria-label="Visual Workbench, accueil">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 32 32" fill="none"><path d="M16 3.5 27 9.8v12.4L16 28.5 5 22.2V9.8L16 3.5Z" stroke="currentColor" stroke-width="1.6"/><path d="m13 11 8 5-8 5V11Z" fill="currentColor"/></svg>
+          </span>
+          <span class="brand-copy"><strong>VISUAL WORKBENCH</strong><small>MEDIA TOOLKIT</small></span>
+        </a>
+        <div class="privacy-chip"><span class="privacy-dot"></span> Traitement local · aucun envoi de vidéo</div>
+      </header>
+
+      <main id="top">
+        <section class="hero">
+          <div class="hero-copy">
+            <div class="eyebrow"><span class="eyebrow-line"></span> OUTIL POUR LE MOD GEODE</div>
+            <h1>Le bon format.<br /><em>Pour le jeu.</em></h1>
+            <p class="hero-lede">Convertis ta vidéo en MP4 H.264 compatible avec le décodeur Windows du mod. Exporte aussi la musique en MP3 si tu veux la sélectionner séparément.</p>
+            <div class="format-row" aria-label="Formats de sortie">
+              <span class="format-pill"><b>VIDÉO</b> H.264 · MP4</span>
+              <span class="format-pill"><b>SON</b> AAC · 44,1 kHz</span>
+              <span class="format-pill format-pill-muted"><b>OPTION</b> MP3 séparé</span>
+            </div>
+          </div>
+          <div class="hero-art" aria-hidden="true">
+            <div class="art-orbit orbit-one"></div><div class="art-orbit orbit-two"></div>
+            <div class="art-disc"><div class="disc-center"><svg viewBox="0 0 40 40" fill="none"><path d="M16 9v19.2a5 5 0 1 1-2-4V14l16-3v13.2a5 5 0 1 1-2-4V7l-12 2Z" fill="currentColor"/></svg></div></div>
+            <div class="art-card card-video"><span class="mini-icon">▶</span><span>H.264</span></div>
+            <div class="art-card card-audio"><span class="mini-wave">∿</span><span>AAC / MP3</span></div>
+            <div class="art-spark spark-a">✦</div><div class="art-spark spark-b">✧</div>
+          </div>
+        </section>
+
+        <section class="converter-grid" aria-label="Convertisseur">
+          <div class="panel input-panel">
+            <div class="panel-heading">
+              <div class="step-badge">01</div>
+              <div><h2>Choisis ton fichier</h2><p>MP4, MOV, MKV, WebM ou AVI</p></div>
+            </div>
+
+            <input id="fileInput" class="visually-hidden" type="file" accept="video/mp4,video/quicktime,video/x-matroska,video/webm,video/x-msvideo,.mp4,.m4v,.mov,.mkv,.webm,.avi" />
+            <div id="dropzone" class="dropzone" role="button" tabindex="0" aria-label="Choisir ou déposer une vidéo">
+              <div class="drop-icon"><svg viewBox="0 0 48 48" fill="none"><rect x="5.5" y="9.5" width="37" height="29" rx="5" stroke="currentColor" stroke-width="1.8"/><path d="m21 17 11 7-11 7V17Z" fill="currentColor"/><path d="M10 5h28" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></div>
+              <strong>Dépose ta vidéo ici</strong>
+              <span>ou <button type="button" id="browseButton" class="text-button">parcours tes fichiers</button></span>
+              <small>La vidéo reste sur ton appareil.</small>
+            </div>
+
+            <div id="fileCard" class="file-card hidden" aria-live="polite">
+              <div class="file-type-icon"><svg viewBox="0 0 24 24" fill="none"><rect x="2.5" y="5" width="19" height="14" rx="3" stroke="currentColor" stroke-width="1.6"/><path d="m10 8.5 5.5 3.5-5.5 3.5v-7Z" fill="currentColor"/></svg></div>
+              <div class="file-info"><strong id="fileName">—</strong><span id="fileMeta">—</span></div>
+              <button id="removeFile" class="icon-button" type="button" aria-label="Retirer la vidéo" title="Retirer">×</button>
+            </div>
+
+            <div class="settings-block">
+              <div class="setting-label-row"><label for="resolutionSelect">Taille maximale</label><span class="setting-note">garde le ratio d’origine</span></div>
+              <select id="resolutionSelect" class="select-control">
+                <option value="1080">Jusqu’à 1080p — recommandé</option>
+                <option value="720">Jusqu’à 720p — plus léger</option>
+                <option value="480">Jusqu’à 480p — fichier compact</option>
+              </select>
+              <label class="check-row" for="extractAudio">
+                <input id="extractAudio" type="checkbox" checked />
+                <span class="custom-check" aria-hidden="true"></span>
+                <span class="check-copy"><strong>Exporter aussi un MP3</strong><small>Pour le dossier <code>media/mp3</code> du mod</small></span>
+                <span class="check-tag">OPTION</span>
+              </label>
+            </div>
+
+            <button id="convertButton" class="primary-button" type="button" disabled>
+              <span class="button-icon"><svg viewBox="0 0 20 20" fill="none"><path d="M10 3v10m0 0 4-4m-4 4L6 9M4 16.5h12" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+              <span id="convertButtonText">Choisis une vidéo pour commencer</span>
+              <span class="button-arrow">→</span>
+            </button>
+            <div class="engine-note"><span class="engine-dot"></span><span>Premier lancement : téléchargement du moteur FFmpeg (~32 Mo). La conversion se fait ensuite dans ton navigateur.</span></div>
+          </div>
+
+          <div class="panel output-panel">
+            <div class="panel-heading">
+              <div class="step-badge step-badge-violet">02</div>
+              <div><h2>Récupère les fichiers</h2><p>Prêts à déposer dans le dossier média du mod</p></div>
+            </div>
+
+            <div id="idleState" class="output-state idle-state">
+              <div class="output-graphic" aria-hidden="true">
+                <div class="output-ring ring-a"></div><div class="output-ring ring-b"></div>
+                <div class="output-file"><div class="file-fold"></div><span>MP4</span><div class="file-wave"><i></i><i></i><i></i><i></i><i></i></div></div>
+                <span class="graphic-star star-one">✦</span><span class="graphic-star star-two">✧</span>
+              </div>
+              <strong>Ta sortie apparaîtra ici</strong>
+              <p>On prépare un MP4 lisible par Windows Media Foundation, le décodeur du mod.</p>
+              <div class="output-specs"><span>H.264 / AVC</span><span>AAC-LC</span><span>YUV 4:2:0</span></div>
+            </div>
+
+            <div id="progressState" class="output-state progress-state hidden" aria-live="polite">
+              <div class="progress-orb"><div class="orb-core"><svg viewBox="0 0 24 24" fill="none"><path d="M12 3v8l5 3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.5"/></svg></div></div>
+              <strong id="statusTitle">Préparation…</strong>
+              <p id="statusDetail">Initialisation du convertisseur</p>
+              <div class="progress-track"><div id="progressFill" class="progress-fill"></div></div>
+              <div class="progress-meta"><span id="progressLabel">En cours</span><span id="progressPercent">—</span></div>
+              <div id="errorBox" class="error-box hidden"></div>
+            </div>
+
+            <div id="resultState" class="output-state result-state hidden" aria-live="polite">
+              <div class="success-mark"><svg viewBox="0 0 32 32" fill="none"><circle cx="16" cy="16" r="14" stroke="currentColor" stroke-width="1.5"/><path d="m9 16.5 4.5 4.5L23 11.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+              <strong>Conversion terminée</strong>
+              <p id="resultSummary">Tes fichiers sont prêts.</p>
+              <a id="videoDownload" class="download-card" href="#" download>
+                <span class="download-icon video-download-icon"><svg viewBox="0 0 24 24" fill="none"><rect x="2.5" y="5" width="19" height="14" rx="3" stroke="currentColor" stroke-width="1.6"/><path d="m10 8.5 5.5 3.5-5.5 3.5v-7Z" fill="currentColor"/></svg></span>
+                <span class="download-copy"><strong id="videoDownloadName">video_compatible.mp4</strong><small>MP4 · H.264 + AAC · 30 i/s max</small></span>
+                <span class="download-arrow">↓</span>
+              </a>
+              <a id="audioDownload" class="download-card audio-download hidden" href="#" download>
+                <span class="download-icon audio-download-icon"><svg viewBox="0 0 24 24" fill="none"><path d="M9 18V5l12-2v13" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="6" cy="18" r="3" stroke="currentColor" stroke-width="1.6"/><circle cx="18" cy="16" r="3" stroke="currentColor" stroke-width="1.6"/></svg></span>
+                <span class="download-copy"><strong id="audioDownloadName">musique.mp3</strong><small>MP3 · 44,1 kHz · stéréo</small></span>
+                <span class="download-arrow">↓</span>
+              </a>
+              <div id="noAudioNote" class="no-audio-note hidden">Aucune piste audio n’a été détectée dans cette vidéo : seul le MP4 a été créé.</div>
+            </div>
+
+            <div class="log-wrap">
+              <details id="logDetails">
+                <summary><span class="log-pip"></span> Journal technique <span class="details-chevron">⌄</span></summary>
+                <pre id="logOutput">Les messages FFmpeg apparaîtront ici en cas de problème.</pre>
+              </details>
+            </div>
+          </div>
+        </section>
+
+        <section class="install-note">
+          <div class="install-icon"><svg viewBox="0 0 24 24" fill="none"><path d="M12 3 3.5 7.5V16l8.5 5 8.5-5V7.5L12 3Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="m8.5 12 2.3 2.3 4.7-5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+          <div class="install-copy"><strong>Après la conversion, n’oublie pas l’activation dans le mod</strong><p>Dépose le MP4 dans <code>media/videos</code>. Si tu as exporté un MP3, dépose-le dans <code>media/mp3</code>, sélectionne-le dans les contrôles du mod puis active le remplacement MP3. Si la source contient une piste audio, elle reste aussi dans le MP4 en AAC.</p></div>
+          <div class="install-badge">MP4 → VIDÉO<br />MP3 → MUSIQUE</div>
+        </section>
+
+        <section class="compat-note">
+          <span class="info-icon">i</span>
+          <p><strong>À savoir :</strong> convertir corrige le conteneur et les codecs, mais ne peut pas réparer un problème de sélection ou d’activation dans le mod. Pour la vidéo, il faut choisir le MP4 dans la liste; pour un MP3 séparé, le remplacement doit être sur ON. Si le fichier converti ne démarre toujours pas, le journal Geode aidera à trouver la cause.</p>
+        </section>
+      </main>
+
+      <footer class="footer">
+        <span>VISUAL WORKBENCH <i>×</i> MEDIA CONVERTER</span>
+        <span>Fichiers traités dans le navigateur · moteur FFmpeg open source</span>
+      </footer>
+    </div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

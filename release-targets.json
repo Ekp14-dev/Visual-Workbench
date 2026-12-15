@@ -1,0 +1,45 @@
+{
+  "schema": 1,
+  "distributionZip": "Visual-Workbench-multi-platform.zip",
+  "gameTracks": {
+    "2.2081": {
+      "geode": "5.11.2"
+    },
+    "2.2091": {
+      "geode": "6.1.0"
+    }
+  },
+  "platforms": {
+    "Win64": {
+      "gdKey": "win",
+      "runner": "windows-latest",
+      "architecture": "x86_64"
+    },
+    "MacOS": {
+      "gdKey": "mac",
+      "runner": "macos-latest",
+      "architecture": "universal"
+    },
+    "iOS": {
+      "gdKey": "ios",
+      "runner": "macos-latest",
+      "architecture": "arm64"
+    },
+    "Android32": {
+      "gdKey": "android",
+      "runner": "ubuntu-latest",
+      "architecture": "armeabi-v7a",
+      "minimumAndroidApi": 24
+    },
+    "Android64": {
+      "gdKey": "android",
+      "runner": "ubuntu-latest",
+      "architecture": "arm64-v8a",
+      "minimumAndroidApi": 24
+    }
+  },
+  "linux": {
+    "status": "deferred",
+    "note": "No separate native Linux GD/Geode target is planned in this phase; revisit Windows build under Proton/Wine later."
+  }
+}
