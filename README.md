@@ -1,28 +1,161 @@
-# Oshi Visual Workbench 0.4.0 — Windows / GD 2.2081
+# Visual Workbench
 
-Mod Geode expérimental pour **Geometry Dash 2.2081, Windows 64 bits et Geode v5.11.2**. Eclipse v1.9.4 ou compatible est requis. **Toutes les commandes vidéo et musique sont dans l’onglet Eclipse `Video / MP3`** : aucun panneau séparé et aucun raccourci `O`.
+![Logo de Visual Workbench](logo.png)
 
-## Utilisation dans Eclipse
+**Auteur : EKP** · Mod Geode pour **Geometry Dash Windows**. Visual Workbench permet de choisir un fond vidéo pour le menu, de gérer la musique et de remplacer certaines textures locales. Les commandes média sont accessibles dans **Eclipse → Video / MP3** : pas de panneau séparé et pas de raccourci `O`.
 
-1. Ouvre Eclipse, puis l’onglet **Video / MP3**.
-2. Clique sur **Ouvrir le dossier des vidéos MP4** ou **Ouvrir le dossier de musique MP3**. Copie les fichiers directement dans ces dossiers, puis clique sur **Actualiser les listes de médias**.
-3. La liste affiche six fichiers par page. Choisis **Sélectionner la vidéo 1–6** ou **Sélectionner le MP3 1–6** correspondant au nom affiché juste au-dessus. Utilise les boutons de page précédente/suivante pour parcourir la liste.
-4. **Répéter la vidéo sélectionnée** fait boucler la vidéo. Si cette option est désactivée, le mod passe au MP4 suivant à la fin.
-5. Pour remplacer le son de la vidéo, sélectionne un MP3 puis active **Utiliser le MP3 sélectionné à la place du son vidéo**. Si l’option est désactivée, l’audio intégré au MP4 est utilisé lorsqu’il est lisible.
-6. **Utiliser le fond Geometry Dash normal** efface la sélection vidéo.
+> **Identité :** nom affiché `Visual Workbench`, auteur `EKP`. L’identifiant Geode reste `oshi.visual-workbench` afin de conserver le dossier de configuration et les réglages des installations existantes. Ne le modifie pas pour une simple opération de rebranding.
 
-L’étiquette **État vidéo** indique l’ouverture/décodage, la lecture ou l’erreur détectée. Si aucune image n’arrive en cinq secondes, elle le signale; consulte aussi le journal Geode pour le détail.
+## Compatibilité et état des tests
 
-## Format vidéo recommandé
+- **Système :** Windows 64 bits uniquement (le lecteur vidéo s’appuie sur Windows Media Foundation).
+- **Geometry Dash :** 2.2081.
+- **Geode :** 5.11.2.
+- **Eclipse :** v1.9.4 ou version compatible — dépendance obligatoire.
+- **Version fonctionnelle testée :** le mainteneur a compilé le code et a confirmé, capture à l’appui, que la vidéo de menu remplit désormais l’écran. Le test visuel couvre le clip utilisé pour corriger le cadrage; il ne constitue pas un test exhaustif de tous les codecs, résolutions ou pistes audio.
+- **Cette révision de présentation :** elle ajoute la nouvelle identité, le logo et la documentation; elle doit être recompilée pour que ces changements apparaissent dans le jeu. Aucun nouveau test de cette révision n’est revendiqué ici.
 
-Le décodeur Windows utilise Media Foundation et demande la conversion du flux vidéo vers RGB32 avant de créer les textures Cocos. Utilise un fichier **MP4 avec vidéo H.264/AVC, format pixel YUV 4:2:0 (`yuv420p`)**. Le convertisseur fourni séparément dans `OshiNoKo-Media-Converter.zip` peut produire ce format et extraire un MP3.
+Les détails connus sur les essais précédents, les erreurs corrigées et les limites restantes sont dans [`changelog.md`](changelog.md).
 
-Le mod ne remplace pas `Resources/menuLoop.mp3` sur le disque : il redirige l’audio pendant que la couche du menu principal est active. Si le MP4 contient une piste audio, celle-ci est extraite en WAV dans un cache temporaire en arrière-plan; une fois l’extraction prête, la vidéo repart de sa première image afin de synchroniser l’image et le son. Le cache est supprimé au chargement du mod et à la fermeture du jeu.
+## Fonctions
 
-## Emplacements des fichiers
+### Fonds vidéo du menu
 
-Le mod crée ces dossiers dans son répertoire de configuration Geode :
+- Parcourir les fichiers MP4 présents dans le dossier du mod, les afficher par pages de six et sélectionner le fichier voulu depuis Eclipse.
+- Actualiser la liste après l’ajout ou la suppression d’un fichier.
+- Ouvrir le dossier vidéo directement depuis Eclipse.
+- Répéter la vidéo sélectionnée ou, si la répétition est désactivée, passer au MP4 suivant à la fin.
+- Effacer la sélection pour revenir au fond normal de Geometry Dash.
+- Dessiner la vidéo derrière les éléments du menu : les boutons et l’interface restent au premier plan.
+- Le rendu concerne le menu principal (`MenuLayer`), pas les niveaux. La vidéo est mise à l’échelle uniformément pour couvrir le viewport; si son ratio diffère de celui de l’écran, les bords en excès sont centrés et rognés plutôt que l’image déformée.
+
+### Musique
+
+- Sélectionner un MP3 distinct dans Eclipse et l’utiliser comme remplacement audio.
+- Quand le remplacement MP3 est désactivé, le mod essaie d’utiliser la piste audio du MP4 si elle est présente et décodable.
+- L’extraction audio du MP4 s’effectue en arrière-plan vers un cache WAV temporaire. Lorsque l’audio est prêt, la lecture vidéo redémarre au début afin de resynchroniser l’image et le son.
+- Le cache audio temporaire est nettoyé au chargement du mod et à la fermeture du jeu.
+- Le mod ne remplace ni ne modifie `Resources/menuLoop.mp3` sur le disque.
+
+### Remplacement local de textures
+
+- Le mod peut monter le dossier `texture-pack` avant le chargement des ressources.
+- Place les PNG/PLIST sous les noms de ressources d’origine, puis redémarre Geometry Dash.
+- Certains mods chargent leurs textures avec un système personnalisé qui peut contourner le pack local; le remplacement n’est donc pas garanti pour chaque ressource.
+
+## Installation et première utilisation
+
+1. Installe Geode pour Geometry Dash 2.2081 sur Windows.
+2. Installe Eclipse v1.9.4 ou compatible. Il s’agit d’une dépendance obligatoire.
+3. Construis ou récupère le paquet `.geode` de Visual Workbench et installe-le avec Geode.
+4. Lance le jeu, ouvre **Eclipse → Video / MP3**, puis clique sur **Ouvrir le dossier des vidéos MP4** ou **Ouvrir le dossier de musique MP3**.
+5. Copie les fichiers directement dans les dossiers ouverts. Les sous-dossiers ne sont pas parcourus.
+6. Reviens dans Eclipse, clique sur **Actualiser les listes de médias**, puis choisis la ligne correspondant au nom du fichier.
+7. Pour un MP3 séparé : sélectionne-le, puis active **Utiliser le MP3 sélectionné à la place du son vidéo**. Si cette option reste désactivée, le MP4 est utilisé comme source audio lorsqu’il le permet.
+
+Les listes montrent six fichiers à la fois. Utilise **Page précédente/suivante** pour parcourir les autres fichiers. L’étiquette **Vidéo sélectionnée** et la ligne **État vidéo** indiquent ce qui est actif et l’état du décodage.
+
+## Dossiers et fichiers créés
+
+Tous les fichiers média sont stockés dans le dossier de configuration Geode du mod. L’identifiant stable détermine le chemin :
 
 ```text
-<Geode config>/oshi.visual-workbench/media/videos/
-<Geode config>/oshi.visual-workbench/media/mp3/
+<Geode config>/oshi.visual-workbench/
+├── media/
+│   ├── videos/       MP4 lus comme fonds du menu
+│   ├── mp3/          MP3 sélectionnables comme remplacement audio
+│   ├── audio-cache/  cache WAV temporaire extrait des MP4
+│   └── menu-video-decoded-first-frame.bmp  image de diagnostic du premier rendu
+└── texture-pack/     PNG/PLIST de remplacement local
+```
+
+Le BMP de diagnostic est remplacé au prochain chargement vidéo. Il sert à distinguer un problème de pixels décodés d’un problème d’affichage; il n’est pas nécessaire à la lecture et peut être supprimé. Le journal Geode consigne également les dimensions, stride, taille de texture, échelle et coordonnées de rendu.
+
+## Formats vidéo et convertisseur fourni
+
+Le décodeur demande à Media Foundation de convertir la première piste vidéo vers RGB32. Le profil recommandé est :
+
+- conteneur **MP4**;
+- vidéo **H.264/AVC**, pixel format **YUV 4:2:0 (`yuv420p`)**;
+- fréquence raisonnable; le convertisseur fourni plafonne la sortie à **30 images/s**;
+- audio du MP4 en **AAC-LC**, si la source contient une piste audio.
+
+Media Foundation dépend des codecs présents dans Windows. D’autres encodages MP4 peuvent fonctionner, mais ils ne sont pas garantis; si une vidéo refuse de démarrer, convertis-la vers le profil ci-dessus.
+
+Le projet comprend une application de conversion locale dans [`converter/`](converter/). Elle accepte MP4, M4V, MOV, MKV, WebM et AVI. Depuis ce dossier :
+
+```sh
+npm install
+npm run dev
+```
+
+Le site conserve le ratio source et propose une taille maximale de 1080p, 720p ou 480p. La sortie vidéo est H.264/AVC (`yuv420p`), plafonnée à 30 i/s; le son inclus est AAC-LC, 160 kbit/s, 44,1 kHz stéréo. L’export MP3 séparé, à 192 kbit/s, 44,1 kHz stéréo, est facultatif. Si la source n’a pas de son, seul le MP4 est créé; si l’export MP3 échoue, l’audio AAC reste dans le MP4. `npm run build` génère la version statique du site.
+
+**Confidentialité du convertisseur :** le fichier vidéo choisi n’est pas envoyé à un serveur; FFmpeg s’exécute dans le navigateur via WebAssembly. Au premier lancement, le navigateur télécharge toutefois le moteur FFmpeg depuis jsDelivr (environ 32 Mo), donc une connexion Internet est nécessaire à ce moment-là. Les fichiers téléchargés sont à copier dans `media/videos` et, si besoin, `media/mp3`.
+
+## Dépannage
+
+### Aucun fichier n’apparaît dans Eclipse
+
+- Vérifie que le fichier est directement dans `media/videos` ou `media/mp3` et possède l’extension `.mp4` ou `.mp3`.
+- Clique sur **Actualiser les listes de médias**.
+- Si le fichier a été déplacé après sélection, sélectionne-le à nouveau.
+
+### Le fond vidéo ne démarre pas
+
+- Attends quelques secondes et lis la ligne **État vidéo**.
+- Vérifie le journal Geode. Le mod consigne le codec de sortie, la taille du buffer et le stride Media Foundation, puis les dimensions de texture et les transformations Cocos.
+- Essaie une conversion MP4 H.264/AVC en `yuv420p`.
+- Si l’image du premier décodage est incorrecte, compare `menu-video-decoded-first-frame.bmp` avec la source. Si le BMP est correct mais l’image du jeu ne l’est pas, le souci est probablement après le décodage, dans le chemin de texture ou de rendu.
+
+### Il n’y a pas de son
+
+- Vérifie qu’une piste audio existe dans le MP4 et qu’elle est décodable par Media Foundation.
+- Pour le remplacement séparé, choisis d’abord un MP3, puis active son option dans Eclipse.
+- Si l’extraction audio du MP4 échoue, convertis le son en MP3 et utilise le remplacement MP3.
+
+### Une texture ne change pas
+
+- Vérifie le nom et le chemin de ressource d’origine, puis redémarre le jeu.
+- Certaines ressources sont chargées par des méthodes personnalisées et ne passent pas par le pack monté par le mod.
+
+## Construire le mod
+
+Le projet cible Windows 64 bits et utilise CMake, le SDK Geode correspondant à la version visée et un compilateur C++23 compatible. L’environnement de build doit avoir `GEODE_SDK` défini. Le workflow GitHub Actions se trouve dans `.github/workflows/build.yml` et produit l’artefact `Visual-Workbench-Win64`.
+
+Les en-têtes publics de l’API Eclipse v1.9.4 sont conservés dans `include/eclipse.eclipse-menu/include` comme secours pour les builds où les dépendances Geode ne les ont pas déjà mis en cache. Eclipse reste une dépendance à installer dans le jeu; la présence de ces en-têtes ne remplace pas le mod Eclipse.
+
+Avec Geode CLI configuré :
+
+```sh
+geode build
+```
+
+Ou en utilisant CMake directement depuis la racine du dépôt :
+
+```sh
+cmake -B build
+cmake --build build --config RelWithDebInfo
+```
+
+Le résultat est un paquet `.geode` à installer avec Geode. Ce dépôt ne contient pas de binaire `.geode` précompilé.
+
+## Organisation du dépôt
+
+```text
+mod.json                         métadonnées Geode et dépendance Eclipse
+about.md                         description affichée dans Geode
+logo.png                         icône du mod
+changelog.md                     historique des versions et incidents connus
+src/main.cpp                     menus Eclipse, sélection et rendu du fond
+src/media/WinVideoDecoder.*      décodage vidéo Media Foundation
+src/media/WinAudioDecoder.*      extraction audio Media Foundation
+converter/                       convertisseur vidéo local basé sur FFmpeg WebAssembly
+include/eclipse.eclipse-menu/    en-têtes de secours de l’API Eclipse
+```
+
+## Licence et historique
+
+La licence des en-têtes Eclipse utilisés comme dépendance est incluse dans `include/eclipse.eclipse-menu/LICENSE.md`; elle ne couvre pas le code principal de Visual Workbench. Aucun fichier de licence distinct pour ce code n’est fourni dans cette source, donc ne déduis pas une licence de celle des en-têtes tiers. L’auteur doit préciser les conditions de redistribution avant publication.
+
+L’historique est écrit de façon à distinguer les faits vérifiés, les corrections confirmées en jeu et les anciens builds dont les numéros exacts n’ont pas été conservés : [`changelog.md`](changelog.md).
