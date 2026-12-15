@@ -2,6 +2,17 @@
 
 Ce journal distingue les changements vérifiés des essais qui n’ont pas fonctionné. Les premières versions du projet n’ont pas été conservées sous forme de tags ni d’archives numérotées; je ne leur attribue donc pas de faux numéros de version. L’historique pré-0.4.0 ci-dessous est reconstitué à partir du code, des archives disponibles et des tests rapportés.
 
+## Extension des fonds vidéo — non versionnée, en cours
+
+Cette extension est ajoutée au dossier de travail après les livrables v0.4.1; les archives v0.4.1 et son patch restent inchangés.
+
+- Ajout des hooks pour CreatorLayer, LevelBrowserLayer (Saved Levels, My Levels, Map Packs, Featured et Top Lists), LevelSearchLayer (Quick Search) et LeaderboardsLayer.
+- Ajout des quatre teintes approuvées, appliquées au-dessus de la vidéo et sous l’interface : bleu `#2588FF`/12 %, cyan `#26C6DA`/12 %, bleu-violet `#5B6EFF`/10 % et mauve `#AA73D8`/10 %.
+- Intégration de la page Mods Geode via `NodeProvidingEvent`; le réglage `geode-mod-background` est désactivé par défaut et restaure le fond Geode natif, tout en arrêtant le lecteur et l’audio de Visual Workbench lorsqu’il est désactivé.
+- Déplacement de la lecture audio vers un service partagé et conservation du lecteur pendant les transitions entre couches prises en charge.
+- La sélection vidéo reste celle déjà enregistrée par Eclipse (`selected-video`); aucun nom de MP4 n’est codé en dur.
+- **Validation restante :** le SDK Geode n’est pas installé dans cet environnement (`GEODE_SDK` absent). Le projet n’a donc pas été recompilé ni testé en jeu; les hooks, l’ordre d’affichage et la continuité audio doivent encore être validés sur Geometry Dash 2.2081/Geode 5.11.2.
+
 ## 0.4.1 — Rebranding et documentation — en préparation
 
 Cette révision n’a pas encore été recompilée après les changements de présentation.
