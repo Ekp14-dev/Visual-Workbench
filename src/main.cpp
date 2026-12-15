@@ -1381,7 +1381,13 @@ $on_mod(Loaded) {
             // then wrap it so the setting can be toggled without reopening the Mods screen.
             cocos2d::CCNode* nativeBackground = nullptr;
             g_requestingGeodeFallback = true;
-            NodeProvidingEvent("geode-background"_spr).send(nativeBackground);
+            std::string themeID;
+            ThemeIDProvidingEvent().send(themeID);
+            auto backgroundRequest = NodeProvidingEvent("geode-background"_spr);
+            // Geode 5.11.2 declares NodeProvidingEvent::send(CCNode*&) without exporting its
+            // implementation from the loader DLL. Dispatch through the inline GlobalEvent base,
+            // passing the active theme just as the convenience overload does.
+            backgroundRequest.GlobalEvent::send(nativeBackground, themeID);
             g_requestingGeodeFallback = false;
             if (!nativeBackground) return;
 
