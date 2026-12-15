@@ -4,13 +4,20 @@
 
 #include <Geode/Geode.hpp>
 #include <Geode/binding/FMODAudioEngine.hpp>
+#include <Geode/binding/GJSearchObject.hpp>
 #include <Geode/cocos/platform/CCFileUtils.h>
 #include <Geode/cocos/layers_scenes_transitions_nodes/CCLayer.h>
+#include <Geode/cocos/CCScheduler.h>
 #include <Geode/cocos/sprite_nodes/CCSprite.h>
 #include <Geode/cocos/textures/CCTexture2D.h>
 #include <Geode/loader/GameEvent.hpp>
 #include <Geode/loader/SettingV3.hpp>
 #include <Geode/modify/MenuLayer.hpp>
+#include <Geode/modify/CreatorLayer.hpp>
+#include <Geode/modify/LevelBrowserLayer.hpp>
+#include <Geode/modify/LevelSearchLayer.hpp>
+#include <Geode/modify/LeaderboardsLayer.hpp>
+#include <Geode/utils/ColorProvider.hpp>
 #include <Geode/utils/file.hpp>
 #include <Geode/utils/string.hpp>
 #include <eclipse.eclipse-menu/include/eclipse.hpp>
@@ -45,6 +52,15 @@ constexpr char kTextureFolderNote[] =
 constexpr std::size_t kEclipseFilesPerPage = 6;
 constexpr char kEclipseRepeatToggleId[] = "oshi.visual-workbench.video-repeat";
 constexpr char kEclipseMp3ToggleId[] = "oshi.visual-workbench.use-mp3";
+// GJSearchObject::SearchType values in Geometry Dash 2.2081.
+constexpr int kSearchTypeFeatured = 6;       // Top Lists also uses Featured with m_searchMode=1.
+constexpr int kSearchTypeMapPack = 9;
+constexpr int kSearchTypeMapPackOnClick = 10;
+constexpr int kSearchTypeTopListsLegacy = 20;
+constexpr int kSearchTypeFeaturedGDW = 17;
+constexpr int kSearchTypeFeaturedLite = 28;
+constexpr int kSearchTypeMyLevels = 98;
+constexpr int kSearchTypeSavedLevels = 99;
 
 struct WorkbenchPaths {
     std::filesystem::path root;
@@ -56,7 +72,20 @@ struct WorkbenchPaths {
 };
 
 class MenuMediaLayer;
-MenuMediaLayer* g_menuMediaLayer = nullptr;
+
+enum class TintGroup {
+    None,
+    TileHub,
+    LocalLibrary,
+    OnlineDiscovery,
+    GeodeMods,
+};
+
+MenuMediaLayer* g_activeMediaLayer = nullptr;
+MenuMediaLayer* g_geodeMediaLayer = nullptr;
+ListenerHandle g_geodeBackgroundListener;
+ListenerHandle* g_geodeSettingListener = nullptr;
+bool g_requestingGeodeFallback = false;
 
 using EclipseLabel = eclipse::components::Label;
 std::vector<std::filesystem::path> g_eclipseVideos;
@@ -363,11 +392,260 @@ bool writeFrameDiagnosticBmp(std::filesystem::path const& path, VideoFrameRGBA c
     return output.good();
 }
 
+class SharedAudioPlayback final : public cocos2d::CCObject {
+public:
+    static SharedAudioPlayback& get() {
+        static auto* instance = new SharedAudioPlayback();
+        return *instance;
+    }
+
+    void claim(cocos2d::CCObject* client) {
+        cancelIdleStop();
+        m_activeClient = client;
+    }
+
+    void release(cocos2d::CCObject* client) {
+        if (m_activeClient != client) return;
+        m_activeClient = nullptr;
+        auto* director = cocos2d::CCDirector::sharedDirector();
+        auto* scheduler = director ? director->getScheduler() : nullptr;
+        if (!scheduler) {
+            stopOwnedState(false);
+            return;
+        }
+        scheduler->unscheduleSelector(schedule_selector(SharedAudioPlayback::onIdleStop), this);
+        scheduler->scheduleSelector(
+            schedule_selector(SharedAudioPlayback::onIdleStop),
+            this,
+            0.f,
+            0,
+            0.75f,
+            false
+        );
+    }
+
+    void updateSelection(
+        cocos2d::CCObject* client,
+        std::filesystem::path const& video,
+        WorkbenchPaths const& paths,
+        bool useMp3Override
+    ) {
+        if (client != m_activeClient) return;
+
+        const auto mp3 = useMp3Override ? selectedMp3File(paths) : std::filesystem::path{};
+        if (!mp3.empty()) {
+            beginMp3(mp3);
+        } else if (video.empty()) {
+            returnToMenuLoop();
+        } else {
+            beginVideo(video, paths);
+        }
+    }
+
+    // True means audio extraction completed: restart the current video at frame one
+    // so its soundtrack and image begin together.
+    bool poll(cocos2d::CCObject* client, std::filesystem::path const& activeVideo) {
+        if (client != m_activeClient || !m_audioDecoder || !m_audioDecoder->isFinished()) return false;
+
+        const auto error = m_audioDecoder->getError();
+        const auto decodedVideo = m_audioDecodeVideo;
+        m_audioDecoder->stop();
+        m_audioDecoder.reset();
+        m_audioDecodeVideo.clear();
+
+        const auto key = videoKey(decodedVideo);
+        if (decodedVideo != activeVideo || m_requestedAudioKey != key) return false;
+        if (!error.empty()) {
+            if (error != "The selected MP4 has no readable audio stream." &&
+                error != "No audio samples were found in the selected MP4.") {
+                log::warn("MP4 audio: {}", error);
+            }
+            m_requestedAudioKey.clear();
+            return false;
+        }
+
+        const auto cache = audioCachePath(decodedVideo, getPaths());
+        if (!isFreshAudioCache(cache, decodedVideo)) {
+            m_requestedAudioKey.clear();
+            return false;
+        }
+        m_pendingAudioFile = cache;
+        m_pendingAudioVideo = decodedVideo;
+        m_pendingAudioKey = key;
+        return true;
+    }
+
+    void onVideoFrame(cocos2d::CCObject* client, std::filesystem::path const& video) {
+        if (client != m_activeClient || m_pendingAudioFile.empty() || m_pendingAudioVideo != video) return;
+        if (m_pendingAudioKey != videoKey(video) || m_requestedAudioKey != m_pendingAudioKey) return;
+        const auto file = m_pendingAudioFile;
+        const auto key = m_pendingAudioKey;
+        clearPendingAudio();
+        playOwnedAudio(file, key);
+    }
+
+    void onVideoError(cocos2d::CCObject* client, std::filesystem::path const& video) {
+        const auto key = videoKey(video);
+        if (client != m_activeClient || m_requestedAudioKey != key) return;
+        stopAudioDecoder();
+        clearPendingAudio();
+        m_requestedAudioKey.clear();
+        if (m_audioStarted && m_currentAudioKey == key) {
+            stopOwnedAudio();
+            playMenuLoop();
+        }
+    }
+
+    void stopNowIfIdle() {
+        if (m_activeClient) return;
+        cancelIdleStop();
+        stopOwnedState(false);
+    }
+
+private:
+    static std::string videoKey(std::filesystem::path const& file) {
+        return "mp4:" + utils::string::pathToString(file);
+    }
+
+    static std::string mp3Key(std::filesystem::path const& file) {
+        return "mp3:" + utils::string::pathToString(file);
+    }
+
+    void beginMp3(std::filesystem::path const& file) {
+        const auto key = mp3Key(file);
+        if (m_audioStarted && m_currentAudioKey == key) {
+            m_requestedAudioKey = key;
+            return;
+        }
+        stopAudioDecoder();
+        clearPendingAudio();
+        if (m_audioStarted) stopOwnedAudio();
+        m_requestedAudioKey = key;
+        playOwnedAudio(file, key);
+    }
+
+    void beginVideo(std::filesystem::path const& video, WorkbenchPaths const& paths) {
+        const auto key = videoKey(video);
+        if (m_requestedAudioKey == key) {
+            if (m_audioStarted && m_currentAudioKey == key) return;
+            if (m_audioDecoder && m_audioDecodeVideo == video) return;
+            if (!m_pendingAudioFile.empty() && m_pendingAudioVideo == video) return;
+        }
+
+        const bool hadOwnedAudio = m_audioStarted;
+        stopAudioDecoder();
+        clearPendingAudio();
+        if (m_audioStarted) stopOwnedAudio();
+        if (hadOwnedAudio) playMenuLoop();
+
+        m_requestedAudioKey = key;
+        const auto cache = audioCachePath(video, paths);
+        if (isFreshAudioCache(cache, video)) {
+            m_pendingAudioFile = cache;
+            m_pendingAudioVideo = video;
+            m_pendingAudioKey = key;
+            return;
+        }
+
+        m_audioDecodeVideo = video;
+        m_audioDecoder = std::make_unique<WinAudioDecoder>();
+        if (!m_audioDecoder->start(video, cache)) {
+            log::warn("Could not start the MP4 audio decoder.");
+            m_audioDecoder.reset();
+            m_audioDecodeVideo.clear();
+            m_requestedAudioKey.clear();
+        }
+    }
+
+    void returnToMenuLoop() {
+        const bool hadOwnedAudio = m_audioStarted;
+        stopAudioDecoder();
+        clearPendingAudio();
+        m_requestedAudioKey.clear();
+        if (m_audioStarted) stopOwnedAudio();
+        if (hadOwnedAudio) playMenuLoop();
+    }
+
+    void playOwnedAudio(std::filesystem::path const& file, std::string const& key) {
+        auto* audioEngine = FMODAudioEngine::sharedEngine();
+        if (!audioEngine) return;
+        const auto path = utils::string::pathToString(file);
+        audioEngine->playMusic(gd::string(path.c_str()), true, 0.25f, 0);
+        m_audioStarted = true;
+        m_currentAudioKey = key;
+        log::info("Playing shared menu audio: {}", path);
+    }
+
+    void playMenuLoop() {
+        if (auto* audioEngine = FMODAudioEngine::sharedEngine()) {
+            audioEngine->playMusic(gd::string("menuLoop.mp3"), true, 0.25f, 0);
+        }
+    }
+
+    void stopOwnedAudio() {
+        if (m_audioStarted) {
+            if (auto* audioEngine = FMODAudioEngine::sharedEngine()) {
+                audioEngine->stopMusic(0);
+            }
+            m_audioStarted = false;
+        }
+        m_currentAudioKey.clear();
+    }
+
+    void stopAudioDecoder() {
+        if (m_audioDecoder) {
+            m_audioDecoder->stop();
+            m_audioDecoder.reset();
+        }
+        m_audioDecodeVideo.clear();
+    }
+
+    void clearPendingAudio() {
+        m_pendingAudioFile.clear();
+        m_pendingAudioVideo.clear();
+        m_pendingAudioKey.clear();
+    }
+
+    void stopOwnedState(bool restoreMenuLoop) {
+        const bool hadOwnedAudio = m_audioStarted;
+        stopAudioDecoder();
+        clearPendingAudio();
+        m_requestedAudioKey.clear();
+        if (m_audioStarted) stopOwnedAudio();
+        if (restoreMenuLoop && hadOwnedAudio) playMenuLoop();
+    }
+
+    void cancelIdleStop() {
+        auto* director = cocos2d::CCDirector::sharedDirector();
+        if (auto* scheduler = director ? director->getScheduler() : nullptr) {
+            scheduler->unscheduleSelector(schedule_selector(SharedAudioPlayback::onIdleStop), this);
+        }
+    }
+
+    void onIdleStop(float) {
+        if (!m_activeClient) stopOwnedState(true);
+    }
+
+    cocos2d::CCObject* m_activeClient = nullptr;
+    std::unique_ptr<WinAudioDecoder> m_audioDecoder;
+    std::filesystem::path m_audioDecodeVideo;
+    std::filesystem::path m_pendingAudioFile;
+    std::filesystem::path m_pendingAudioVideo;
+    std::string m_pendingAudioKey;
+    std::string m_requestedAudioKey;
+    std::string m_currentAudioKey;
+    bool m_audioStarted = false;
+};
+
 class MenuMediaLayer final : public cocos2d::CCLayer {
 public:
-    static MenuMediaLayer* create(cocos2d::CCNode* fallbackBackground, WorkbenchPaths paths) {
+    static MenuMediaLayer* create(
+        cocos2d::CCNode* fallbackBackground,
+        WorkbenchPaths paths,
+        TintGroup tintGroup
+    ) {
         auto* layer = new MenuMediaLayer();
-        if (layer && layer->initWithPaths(fallbackBackground, std::move(paths))) {
+        if (layer && layer->initWithPaths(fallbackBackground, std::move(paths), tintGroup)) {
             layer->autorelease();
             return layer;
         }
@@ -377,9 +655,12 @@ public:
 
     ~MenuMediaLayer() override {
         stopPlayback();
+        releaseFallbackBackground();
     }
 
     void update(float dt) override {
+        if (!m_playbackActive) return;
+
         if (m_videoDecoder && !m_videoFrameReceived && !m_videoErrorReported) {
             m_videoWaitSeconds += dt;
             if (m_videoWaitSeconds >= 5.f && !m_videoWaitWarningReported) {
@@ -394,7 +675,7 @@ public:
             if (m_videoDecoder->takeLatest(frame)) {
                 m_videoFrameReceived = true;
                 showFrame(frame);
-                startPendingAudio();
+                SharedAudioPlayback::get().onVideoFrame(this, m_videoFile);
             }
 
             const auto error = m_videoDecoder->getError();
@@ -404,12 +685,8 @@ public:
                 m_videoErrorReported = true;
                 if (m_fallbackBackground) m_fallbackBackground->setVisible(true);
                 if (m_sprite) m_sprite->setVisible(false);
-                m_pendingAudioFile.clear();
-                m_pendingAudioVideo.clear();
-                if (!hasActiveMp3Override()) {
-                    if (m_audioStarted) stopOwnedAudio();
-                    playMenuLoop();
-                }
+                if (m_tintLayer) m_tintLayer->setVisible(false);
+                SharedAudioPlayback::get().onVideoError(this, m_videoFile);
                 m_videoDecoder->stop();
                 m_videoDecoder.reset();
             } else if (m_videoDecoder && m_videoDecoder->isFinished() && !m_videoRepeat) {
@@ -417,39 +694,30 @@ public:
             }
         }
 
-        if (m_audioDecoder && m_audioDecoder->isFinished()) {
-            const auto error = m_audioDecoder->getError();
-            const auto decodedVideo = m_audioDecodeVideo;
-            m_audioDecoder->stop();
-            m_audioDecoder.reset();
-
-            if (decodedVideo == m_videoFile && !hasActiveMp3Override()) {
-                bool extractedAudioReady = false;
-                if (error.empty()) {
-                    const auto cache = audioCachePath(decodedVideo, m_paths);
-                    if (isFreshAudioCache(cache, decodedVideo)) {
-                        m_pendingAudioFile = cache;
-                        m_pendingAudioVideo = decodedVideo;
-                        extractedAudioReady = true;
-                    }
-                } else if (error != "The selected MP4 has no readable audio stream." &&
-                           error != "No audio samples were found in the selected MP4.") {
-                    log::warn("MP4 audio: {}", error);
-                }
-
-                // Show the video immediately while audio is extracted in the background.
-                // Once ready, restart at frame one so the picture and soundtrack stay aligned.
-                if (extractedAudioReady && !m_videoErrorReported) {
-                    stopVideoDecoder();
-                    startVideoDecoder();
-                }
-            }
+        // The soundtrack manager survives scene replacement. When extraction finishes,
+        // restart this scene's video so audio and picture begin on the same frame.
+        if (SharedAudioPlayback::get().poll(this, m_videoFile) && !m_videoFile.empty()) {
+            stopVideoDecoder();
+            startVideoDecoder();
         }
+    }
+
+    void onEnter() override {
+        cocos2d::CCLayer::onEnter();
+        if (m_tintGroup == TintGroup::GeodeMods &&
+            !Mod::get()->getSettingValue<bool>("geode-mod-background")) {
+            if (m_fallbackBackground) m_fallbackBackground->setVisible(true);
+            if (m_tintLayer) m_tintLayer->setVisible(false);
+            SharedAudioPlayback::get().stopNowIfIdle();
+            return;
+        }
+        resumePlayback();
     }
 
     void onExit() override {
         stopPlayback();
-        m_fallbackBackground = nullptr;
+        releaseFallbackBackground();
+        if (g_geodeMediaLayer == this) g_geodeMediaLayer = nullptr;
         cocos2d::CCLayer::onExit();
     }
 
@@ -469,9 +737,8 @@ public:
         m_videoTransformReported = false;
         m_videoDumpReported = false;
         m_videoWaitSeconds = 0.f;
-        m_pendingAudioFile.clear();
-        m_pendingAudioVideo.clear();
         if (m_sprite) m_sprite->setVisible(false);
+        if (m_tintLayer) m_tintLayer->setVisible(false);
         if (m_fallbackBackground) m_fallbackBackground->setVisible(true);
         if (m_videoFile.empty()) {
             log::info("Menu video cleared; using the normal Geometry Dash background.");
@@ -481,78 +748,89 @@ public:
 
         log::info("Selected menu video: {}", utils::string::pathToString(m_videoFile));
         setEclipseVideoStatus("Ouverture de " + compactMediaName(m_videoFile) + "; attente de la première image.");
-        // Never delay the visual background while an MP4 soundtrack is being extracted.
         startVideoDecoder();
     }
 
     void reloadAudio() {
-        stopAudioDecoder();
-        m_pendingAudioFile.clear();
-        m_pendingAudioVideo.clear();
-        const bool previouslyOwnedAudio = m_audioStarted;
-        if (previouslyOwnedAudio) {
-            stopOwnedAudio();
+        if (!m_playbackActive) return;
+        SharedAudioPlayback::get().updateSelection(
+            this,
+            m_videoFile,
+            m_paths,
+            hasActiveMp3Override()
+        );
+    }
+
+    void resumePlayback() {
+        if (m_playbackActive) return;
+        m_playbackActive = true;
+        SharedAudioPlayback::get().claim(this);
+        g_activeMediaLayer = this;
+        if (m_tintGroup == TintGroup::GeodeMods) g_geodeMediaLayer = this;
+        reloadAll();
+    }
+
+    void suspendPlayback() {
+        if (m_fallbackBackground) m_fallbackBackground->setVisible(true);
+        stopVideoDecoder();
+        if (m_sprite) m_sprite->setVisible(false);
+        if (m_tintLayer) m_tintLayer->setVisible(false);
+        if (m_playbackActive) {
+            m_playbackActive = false;
+            SharedAudioPlayback::get().release(this);
         }
-
-        const auto mp3 = selectedMp3File(m_paths);
-        if (hasActiveMp3Override() && !mp3.empty()) {
-            playOwnedAudio(mp3);
-            return;
+        if (g_activeMediaLayer == this) {
+            g_activeMediaLayer = nullptr;
+            setEclipseVideoStatus("Arrêté; aucune couche média active.");
         }
+    }
 
-        if (m_videoFile.empty()) {
-            if (previouslyOwnedAudio) playMenuLoop();
-            return;
-        }
-
-        const auto cache = audioCachePath(m_videoFile, m_paths);
-        if (isFreshAudioCache(cache, m_videoFile)) {
-            m_pendingAudioFile = cache;
-            m_pendingAudioVideo = m_videoFile;
-            return;
-        }
-
-        if (previouslyOwnedAudio) playMenuLoop();
-
-        m_audioDecodeVideo = m_videoFile;
-        m_audioDecoder = std::make_unique<WinAudioDecoder>();
-        if (!m_audioDecoder->start(m_videoFile, cache)) {
-            log::warn("Could not start the MP4 audio decoder.");
-            m_audioDecoder.reset();
+    void setGeodeBackgroundEnabled(bool enabled) {
+        if (m_tintGroup != TintGroup::GeodeMods) return;
+        if (enabled) {
+            if (isRunning()) resumePlayback();
+        } else {
+            suspendPlayback();
+            SharedAudioPlayback::get().stopNowIfIdle();
         }
     }
 
     void stopPlayback() {
-        stopVideoDecoder();
-        stopAudioDecoder();
-        m_pendingAudioFile.clear();
-        m_pendingAudioVideo.clear();
-        if (m_audioStarted) stopOwnedAudio();
-        if (m_fallbackBackground) m_fallbackBackground->setVisible(true);
-        if (m_sprite) m_sprite->setVisible(false);
-        if (g_menuMediaLayer == this) {
-            g_menuMediaLayer = nullptr;
-            setEclipseVideoStatus("Arrêté; le menu principal n’est pas actif.");
-        }
+        suspendPlayback();
+        if (g_geodeMediaLayer == this) g_geodeMediaLayer = nullptr;
     }
 
 private:
-    bool initWithPaths(cocos2d::CCNode* fallbackBackground, WorkbenchPaths paths) {
+    void releaseFallbackBackground() {
+        if (m_fallbackBackground) {
+            m_fallbackBackground->release();
+            m_fallbackBackground = nullptr;
+        }
+    }
+
+    bool initWithPaths(cocos2d::CCNode* fallbackBackground, WorkbenchPaths paths, TintGroup tintGroup) {
         if (!cocos2d::CCLayer::init()) return false;
         m_fallbackBackground = fallbackBackground;
+        if (m_fallbackBackground) m_fallbackBackground->retain();
         m_paths = std::move(paths);
+        m_tintGroup = tintGroup;
 
-        // Give this background layer an explicit bottom-left origin and viewport-sized space.
-        // That keeps the centered sprite from inheriting an unexpected layer anchor/offset.
         const auto winSize = cocos2d::CCDirector::sharedDirector()->getWinSize();
         setContentSize(winSize);
         setAnchorPoint({0.f, 0.f});
         setPosition({0.f, 0.f});
 
+        // NodeProvidingEvent returns an unattached native Geode background. Keep it nested here
+        // so the video/tint can hide it and restore it dynamically without losing the theme.
+        if (m_fallbackBackground && !m_fallbackBackground->getParent()) {
+            addChild(m_fallbackBackground, -10);
+        }
         ensureFolders();
-        g_menuMediaLayer = this;
+        m_videoFile = selectedVideoFile(m_paths);
+        m_videoRepeat = Mod::get()->getSavedValue<bool>("video-repeat", true);
+        createTintLayer(winSize);
+        if (m_tintGroup == TintGroup::GeodeMods) g_geodeMediaLayer = this;
         scheduleUpdate();
-        reloadAll();
         return true;
     }
 
@@ -563,11 +841,22 @@ private:
         }
     }
 
-    void stopAudioDecoder() {
-        if (m_audioDecoder) {
-            m_audioDecoder->stop();
-            m_audioDecoder.reset();
+    void createTintLayer(cocos2d::CCSize const& winSize) {
+        cocos2d::ccColor4B tint{};
+        switch (m_tintGroup) {
+            case TintGroup::TileHub: tint = {37, 136, 255, 31}; break;          // #2588FF / 12%
+            case TintGroup::LocalLibrary: tint = {38, 198, 218, 31}; break;    // #26C6DA / 12%
+            case TintGroup::OnlineDiscovery: tint = {91, 110, 255, 26}; break; // #5B6EFF / 10%
+            case TintGroup::GeodeMods: tint = {170, 115, 216, 26}; break;      // #AA73D8 / 10%
+            case TintGroup::None: return;
         }
+        m_tintLayer = cocos2d::CCLayerColor::create(tint, winSize.width, winSize.height);
+        if (!m_tintLayer) return;
+        m_tintLayer->setAnchorPoint({0.f, 0.f});
+        m_tintLayer->setPosition({0.f, 0.f});
+        m_tintLayer->setVisible(false);
+        // The video sprite is z=-1; this translucent layer at z=0 remains under screen UI.
+        addChild(m_tintLayer, 0);
     }
 
     bool hasActiveMp3Override() const {
@@ -576,7 +865,7 @@ private:
     }
 
     void startVideoDecoder() {
-        if (m_videoFile.empty()) return;
+        if (!m_playbackActive || m_videoFile.empty()) return;
         if (m_videoDecoder) {
             m_videoDecoder->stop();
             m_videoDecoder.reset();
@@ -593,37 +882,6 @@ private:
             setEclipseVideoStatus("Impossible de démarrer le décodeur vidéo.");
             m_videoDecoder.reset();
         }
-    }
-
-    void startPendingAudio() {
-        if (m_pendingAudioFile.empty() || m_pendingAudioVideo != m_videoFile) return;
-        const auto file = m_pendingAudioFile;
-        m_pendingAudioFile.clear();
-        m_pendingAudioVideo.clear();
-        playOwnedAudio(file);
-    }
-
-    void playOwnedAudio(std::filesystem::path const& file) {
-        auto* audioEngine = FMODAudioEngine::sharedEngine();
-        if (!audioEngine) return;
-        const auto path = utils::string::pathToString(file);
-        audioEngine->playMusic(gd::string(path.c_str()), true, 0.25f, 0);
-        m_audioStarted = true;
-        log::info("Playing menu audio: {}", path);
-    }
-
-    void playMenuLoop() {
-        auto* audioEngine = FMODAudioEngine::sharedEngine();
-        if (audioEngine) {
-            audioEngine->playMusic(gd::string("menuLoop.mp3"), true, 0.25f, 0);
-        }
-    }
-
-    void stopOwnedAudio() {
-        if (auto* audioEngine = FMODAudioEngine::sharedEngine()) {
-            audioEngine->stopMusic(0);
-        }
-        m_audioStarted = false;
     }
 
     void advanceToNextVideo() {
@@ -656,6 +914,8 @@ private:
                 setEclipseVideoStatus("Image décodée invalide ou incomplète.");
                 m_videoRenderErrorReported = true;
             }
+            if (m_fallbackBackground) m_fallbackBackground->setVisible(true);
+            if (m_tintLayer) m_tintLayer->setVisible(false);
             return;
         }
 
@@ -722,6 +982,7 @@ private:
         // Preserve the currently verified upright orientation; only the sprite UVs are flipped.
         m_sprite->setFlipY(true);
         m_sprite->setVisible(true);
+        if (m_tintLayer) m_tintLayer->setVisible(true);
 
         if (!m_videoFrameReported) {
             std::uint64_t frameHash = 14695981039346656037ull;
@@ -894,14 +1155,13 @@ private:
 
     cocos2d::CCNode* m_fallbackBackground = nullptr;
     cocos2d::CCSprite* m_sprite = nullptr;
+    cocos2d::CCLayerColor* m_tintLayer = nullptr;
     WorkbenchPaths m_paths;
     std::filesystem::path m_videoFile;
-    std::filesystem::path m_audioDecodeVideo;
-    std::filesystem::path m_pendingAudioFile;
-    std::filesystem::path m_pendingAudioVideo;
     std::unique_ptr<WinVideoDecoder> m_videoDecoder;
-    std::unique_ptr<WinAudioDecoder> m_audioDecoder;
+    TintGroup m_tintGroup = TintGroup::None;
     bool m_videoRepeat = true;
+    bool m_playbackActive = false;
     bool m_videoErrorReported = false;
     bool m_videoFrameReceived = false;
     bool m_videoFrameReported = false;
@@ -910,8 +1170,46 @@ private:
     bool m_videoTransformReported = false;
     bool m_videoDumpReported = false;
     float m_videoWaitSeconds = 0.f;
-    bool m_audioStarted = false;
 };
+
+TintGroup tintGroupForLevelSearch(int searchType) {
+    if (searchType == kSearchTypeMyLevels || searchType == kSearchTypeSavedLevels) {
+        return TintGroup::LocalLibrary;
+    }
+    switch (searchType) {
+        case kSearchTypeFeatured:
+        case kSearchTypeMapPack:
+        case kSearchTypeMapPackOnClick:
+        case kSearchTypeTopListsLegacy:
+        case kSearchTypeFeaturedGDW:
+        case kSearchTypeFeaturedLite:
+            return TintGroup::OnlineDiscovery;
+        default:
+            return TintGroup::None;
+    }
+}
+
+void addGeometryBackground(cocos2d::CCLayer* host, int vanillaBackgroundZ, TintGroup tintGroup) {
+    if (!host) return;
+    cocos2d::CCNode* fallback = nullptr;
+    if (auto* children = host->getChildren()) {
+        for (unsigned int i = 0; i < children->count(); ++i) {
+            auto* child = static_cast<cocos2d::CCNode*>(children->objectAtIndex(i));
+            if (child && child->getZOrder() == vanillaBackgroundZ) {
+                fallback = child;
+                break;
+            }
+        }
+    }
+    if (!fallback) {
+        log::warn("Could not find the vanilla background node at z-order {}.", vanillaBackgroundZ);
+    }
+    auto* mediaLayer = MenuMediaLayer::create(fallback, getPaths(), tintGroup);
+    if (mediaLayer) {
+        // The stock gradient is at -2 (or -3 for quick search); this goes just below it.
+        host->addChild(mediaLayer, vanillaBackgroundZ - 1);
+    }
+}
 
 void selectEclipseVideoSlot(std::size_t slot) {
     const auto index = g_eclipseVideoPage * kEclipseFilesPerPage + slot;
@@ -931,8 +1229,8 @@ void selectEclipseVideoSlot(std::size_t slot) {
     const auto name = utils::string::pathToString(file.filename());
     Mod::get()->setSavedValue("selected-video", name);
     updateEclipseMediaLabels();
-    if (g_menuMediaLayer) {
-        g_menuMediaLayer->reloadAll();
+    if (g_activeMediaLayer) {
+        g_activeMediaLayer->reloadAll();
     } else {
         setEclipseVideoStatus("Sélection enregistrée. Retourne au menu principal pour lancer la vidéo.");
     }
@@ -942,7 +1240,7 @@ void selectEclipseVideoSlot(std::size_t slot) {
 void clearEclipseVideo() {
     Mod::get()->setSavedValue("selected-video", std::string{});
     updateEclipseMediaLabels();
-    if (g_menuMediaLayer) g_menuMediaLayer->reloadAll();
+    if (g_activeMediaLayer) g_activeMediaLayer->reloadAll();
     setEclipseVideoStatus("Fond Geometry Dash normal sélectionné.");
 }
 
@@ -959,8 +1257,8 @@ void selectEclipseMp3Slot(std::size_t slot) {
 
     Mod::get()->setSavedValue("selected-mp3", utils::string::pathToString(file.filename()));
     updateEclipseMediaLabels();
-    if (Mod::get()->getSavedValue<bool>("use-mp3-override", false) && g_menuMediaLayer) {
-        g_menuMediaLayer->reloadAudio();
+    if (Mod::get()->getSavedValue<bool>("use-mp3-override", false) && g_activeMediaLayer) {
+        g_activeMediaLayer->reloadAudio();
     }
 }
 
@@ -969,7 +1267,7 @@ void clearEclipseMp3() {
     Mod::get()->setSavedValue("use-mp3-override", false);
     eclipse::config::set(kEclipseMp3ToggleId, false);
     updateEclipseMediaLabels();
-    if (g_menuMediaLayer) g_menuMediaLayer->reloadAudio();
+    if (g_activeMediaLayer) g_activeMediaLayer->reloadAudio();
 }
 
 void openMediaFolder(std::filesystem::path const& folder, char const* description) {
@@ -1022,7 +1320,7 @@ void registerEclipseWorkbenchTab() {
 
     auto repeatToggle = tab.addToggle(kEclipseRepeatToggleId, "Répéter la vidéo sélectionnée", [](bool repeat) {
         Mod::get()->setSavedValue("video-repeat", repeat);
-        if (g_menuMediaLayer) g_menuMediaLayer->reloadVideo();
+        if (g_activeMediaLayer) g_activeMediaLayer->reloadVideo();
     });
     repeatToggle.setDescription("Désactivé : passer au MP4 suivant à la fin de la vidéo.");
     eclipse::config::set(repeatToggle.getID(), Mod::get()->getSavedValue<bool>("video-repeat", true));
@@ -1058,7 +1356,7 @@ void registerEclipseWorkbenchTab() {
             return;
         }
         Mod::get()->setSavedValue("use-mp3-override", enabled);
-        if (g_menuMediaLayer) g_menuMediaLayer->reloadAudio();
+        if (g_activeMediaLayer) g_activeMediaLayer->reloadAudio();
     });
     mp3Toggle.setDescription("Désactivé : utiliser la piste audio du MP4 si elle existe.");
     bool mp3Enabled = Mod::get()->getSavedValue<bool>("use-mp3-override", false);
@@ -1075,6 +1373,31 @@ void registerEclipseWorkbenchTab() {
 } // namespace
 
 $on_mod(Loaded) {
+    g_geodeBackgroundListener = NodeProvidingEvent("geode-background"_spr).listen(
+        [](cocos2d::CCNode*& nodeOut, std::string_view) -> void {
+            if (nodeOut || g_requestingGeodeFallback) return;
+
+            // Ask existing providers (including Geode's theme provider) for the original node,
+            // then wrap it so the setting can be toggled without reopening the Mods screen.
+            cocos2d::CCNode* nativeBackground = nullptr;
+            g_requestingGeodeFallback = true;
+            NodeProvidingEvent("geode-background"_spr).send(nativeBackground);
+            g_requestingGeodeFallback = false;
+            if (!nativeBackground) return;
+
+            auto* mediaLayer = MenuMediaLayer::create(nativeBackground, getPaths(), TintGroup::GeodeMods);
+            nodeOut = mediaLayer ? static_cast<cocos2d::CCNode*>(mediaLayer) : nativeBackground;
+        },
+        geode::Priority::VeryEarly
+    );
+    g_geodeSettingListener = listenForSettingChanges<bool>(
+        "geode-mod-background",
+        [](bool enabled) {
+            if (g_geodeMediaLayer) g_geodeMediaLayer->setGeodeBackgroundEnabled(enabled);
+        },
+        Mod::get()
+    );
+
     ensureFolders();
     mountTextureOverrides();
 
@@ -1092,7 +1415,8 @@ $on_game(Loaded) {
 }
 
 $on_game(Exiting) {
-    if (g_menuMediaLayer) g_menuMediaLayer->stopPlayback();
+    if (g_activeMediaLayer) g_activeMediaLayer->stopPlayback();
+    SharedAudioPlayback::get().stopNowIfIdle();
     const auto paths = getPaths();
     std::error_code ec;
     std::filesystem::remove_all(paths.audioCache, ec);
@@ -1114,7 +1438,7 @@ class $modify(MenuLayer) {
             log::info("Found MenuLayer background at z-order {}.", backgroundZOrder);
         }
 
-        auto* mediaLayer = MenuMediaLayer::create(fallback, getPaths());
+        auto* mediaLayer = MenuMediaLayer::create(fallback, getPaths(), TintGroup::None);
         if (mediaLayer) {
             // Keep the video behind the original background depth so menu buttons and other UI
             // render above it. The original fallback is hidden once a video frame is ready.
@@ -1123,3 +1447,38 @@ class $modify(MenuLayer) {
         return true;
     }
 };
+
+class $modify(CreatorLayer) {
+    bool init() {
+        if (!CreatorLayer::init()) return false;
+        addGeometryBackground(this, -2, TintGroup::TileHub);
+        return true;
+    }
+};
+
+class $modify(LevelBrowserLayer) {
+    bool init(GJSearchObject* searchObject) {
+        if (!LevelBrowserLayer::init(searchObject)) return false;
+        const auto searchType = searchObject ? static_cast<int>(searchObject->m_searchType) : -1;
+        const auto group = tintGroupForLevelSearch(searchType);
+        if (group != TintGroup::None) addGeometryBackground(this, -2, group);
+        return true;
+    }
+};
+
+class $modify(LevelSearchLayer) {
+    bool init(int searchType) {
+        if (!LevelSearchLayer::init(searchType)) return false;
+        addGeometryBackground(this, -3, TintGroup::OnlineDiscovery);
+        return true;
+    }
+};
+
+class $modify(LeaderboardsLayer) {
+    bool init(LeaderboardType type, LeaderboardStat stat) {
+        if (!LeaderboardsLayer::init(type, stat)) return false;
+        addGeometryBackground(this, -2, TintGroup::OnlineDiscovery);
+        return true;
+    }
+};
+
