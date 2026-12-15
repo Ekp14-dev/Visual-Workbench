@@ -1,0 +1,137 @@
+name: Platform port compile smoke test
+
+on:
+  workflow_dispatch:
+    inputs:
+      gd2081_mod_version:
+        description: Temporary package version for the GD 2.2081 compile checks (not published)
+        required: true
+        default: v0.4.2
+        type: string
+      gd2091_mod_version:
+        description: Temporary package version for the GD 2.2091 compile checks (not published)
+        required: true
+        default: v0.5.0
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  tooling-tests:
+    name: Packaging tooling tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Run synthetic packaging regressions
+        run: python -m unittest discover -s tests -v
+
+  compile-targets:
+    needs: tooling-tests
+    name: ${{ matrix.gd }} · ${{ matrix.platform_name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - gd: "2.2081"
+            geode: "5.11.2"
+            geode_major: "5"
+            mod_version_input: gd2081_mod_version
+            platform_name: Windows x64
+            platform: Win64
+            runner: windows-latest
+          - gd: "2.2081"
+            geode: "5.11.2"
+            geode_major: "5"
+            mod_version_input: gd2081_mod_version
+            platform_name: macOS
+            platform: MacOS
+            runner: macos-latest
+          - gd: "2.2081"
+            geode: "5.11.2"
+            geode_major: "5"
+            mod_version_input: gd2081_mod_version
+            platform_name: iOS
+            platform: iOS
+            runner: macos-latest
+          - gd: "2.2081"
+            geode: "5.11.2"
+            geode_major: "5"
+            mod_version_input: gd2081_mod_version
+            platform_name: Android 32-bit
+            platform: Android32
+            runner: ubuntu-latest
+            android_min_sdk: 24
+          - gd: "2.2081"
+            geode: "5.11.2"
+            geode_major: "5"
+            mod_version_input: gd2081_mod_version
+            platform_name: Android 64-bit
+            platform: Android64
+            runner: ubuntu-latest
+            android_min_sdk: 24
+          - gd: "2.2091"
+            geode: "6.1.0"
+            geode_major: "6"
+            mod_version_input: gd2091_mod_version
+            platform_name: Windows x64
+            platform: Win64
+            runner: windows-latest
+          - gd: "2.2091"
+            geode: "6.1.0"
+            geode_major: "6"
+            mod_version_input: gd2091_mod_version
+            platform_name: macOS
+            platform: MacOS
+            runner: macos-latest
+          - gd: "2.2091"
+            geode: "6.1.0"
+            geode_major: "6"
+            mod_version_input: gd2091_mod_version
+            platform_name: iOS
+            platform: iOS
+            runner: macos-latest
+          - gd: "2.2091"
+            geode: "6.1.0"
+            geode_major: "6"
+            mod_version_input: gd2091_mod_version
+            platform_name: Android 32-bit
+            platform: Android32
+            runner: ubuntu-latest
+            android_min_sdk: 24
+          - gd: "2.2091"
+            geode: "6.1.0"
+            geode_major: "6"
+            mod_version_input: gd2091_mod_version
+            platform_name: Android 64-bit
+            platform: Android64
+            runner: ubuntu-latest
+            android_min_sdk: 24
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Generate target metadata in this disposable runner
+        shell: bash
+        env:
+          GD_VERSION: ${{ matrix.gd }}
+          MOD_VERSION: ${{ inputs[matrix.mod_version_input] }}
+        run: >-
+          python tools/prepare_target_metadata.py
+          --gd-version "$GD_VERSION"
+          --mod-version "$MOD_VERSION"
+          --in-place
+
+      - name: Compile target with matching Geode SDK
+        uses: geode-sdk/build-geode-mod@main
+        with:
+          sdk: given
+          target: ${{ matrix.platform }}
+          combine: false
+          configure-args: -DVWB_GEODE_MAJOR=${{ matrix.geode_major }}
+          android-min-sdk: ${{ matrix.android_min_sdk || '24' }}
+
+# This compile-only matrix checks the ten target/version combinations. Passing
+# it does not verify runtime playback on a device and it never publishes a package.
