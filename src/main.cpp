@@ -983,7 +983,7 @@ void registerEclipseWorkbenchTab() {
     if (g_eclipseTabRegistered) return;
 
     auto tab = eclipse::MenuTab::find("Video / MP3");
-    tab.addLabel("Oshi Visual Workbench");
+    tab.addLabel("Visual Workbench");
     tab.addLabel("Les commandes MP4 et MP3 sont ici, sans panneau séparé ni touche O.");
     tab.addButton("Ouvrir le dossier des vidéos MP4", [] {
         const auto paths = getPaths();
