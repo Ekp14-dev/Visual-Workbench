@@ -594,7 +594,9 @@ private:
     void stopOwnedAudio() {
         if (m_audioStarted) {
             if (auto* audioEngine = FMODAudioEngine::sharedEngine()) {
-                audioEngine->stopMusic(0);
+                // stopMusic(int) has no iOS binding for GD 2.2091; the playback was
+                // started on channel 0, so stop that channel through the cross-target API.
+                audioEngine->stopChannel(0);
             }
             m_audioStarted = false;
         }
