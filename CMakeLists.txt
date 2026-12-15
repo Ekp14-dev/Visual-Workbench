@@ -57,6 +57,18 @@ endif()
 add_subdirectory($ENV{GEODE_SDK} ${CMAKE_CURRENT_BINARY_DIR}/geode)
 setup_geode_mod(${PROJECT_NAME})
 
+# Geode 5.11.2 with the GD 2.2081 bindings can generate an iOS
+# GeodeBindings/GeneratedSource.cpp that uses FMOD C types without including
+# their declarations. Force-include the SDK's FMOD wrapper only for that target.
+# Scope this to iOS + Geode 5 so it cannot affect the mod's own translation units.
+if (APPLE AND CMAKE_SYSTEM_NAME STREQUAL "iOS" AND VWB_GEODE_MAJOR STREQUAL "5")
+    if (TARGET GeodeBindings)
+        target_compile_options(GeodeBindings PRIVATE -include Geode/fmod/fmod.hpp)
+    else()
+        message(FATAL_ERROR "Expected GeodeBindings target for the Geode 5 iOS FMOD header workaround.")
+    endif()
+endif()
+
 # Geode normally stages required API headers in build/geode-deps. Keep the
 # Eclipse v1.9.4 header-only API in the source tree as a deterministic fallback
 # for CI builds where that dependency cache is not populated.
