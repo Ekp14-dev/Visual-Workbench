@@ -3,6 +3,7 @@
 #endif
 #include "WinVideoDecoder.hpp"
 
+#include <Geode/Geode.hpp>
 #include <Windows.h>
 #include <mfapi.h>
 #include <mfidl.h>
@@ -18,6 +19,7 @@
 #include <utility>
 
 using Microsoft::WRL::ComPtr;
+using namespace geode::prelude;
 
 WinVideoDecoder::~WinVideoDecoder() {
     stop();
@@ -178,7 +180,16 @@ void WinVideoDecoder::run() {
         m_finished.store(true);
         return;
     }
+    log::info(
+        "Media Foundation video output: RGB32 {}x{}, signed stride={} bytes, absolute stride={} bytes, tight RGBA rows={} bytes.",
+        width,
+        height,
+        stride,
+        sourceStride,
+        static_cast<std::uint64_t>(width) * 4
+    );
 
+    bool firstBufferReported = false;
     bool haveClock = false;
     LONGLONG firstTimestamp = 0;
     LONGLONG lastPublishedTimestamp = std::numeric_limits<LONGLONG>::min();
@@ -261,6 +272,18 @@ void WinVideoDecoder::run() {
         }
 
         const std::uint64_t required = static_cast<std::uint64_t>(sourceStride) * height;
+        if (!firstBufferReported) {
+            log::info(
+                "Media Foundation first sample buffer: current={} bytes, capacity={} bytes, required={} bytes, rows={}x{} at {} bytes/row.",
+                currentLength,
+                maxLength,
+                required,
+                height,
+                width,
+                sourceStride
+            );
+            firstBufferReported = true;
+        }
         if (currentLength < required) {
             buffer->Unlock();
             setError("A decoded video frame was shorter than expected.");
