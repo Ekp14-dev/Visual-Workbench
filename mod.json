@@ -4,10 +4,10 @@
         "win": "2.2081"
     },
     "id": "oshi.visual-workbench",
-    "name": "Oshi Visual Workbench",
-    "version": "v0.4.0",
-    "developer": "Oshi No Ko",
-    "description": "Fonds vidéo et musique du menu, contrôles et sélection intégrés dans Eclipse.",
+    "name": "Visual Workbench",
+    "version": "v0.4.1",
+    "developer": "EKP",
+    "description": "Fonds vidéo du menu, musique MP3 et textures locales, pilotés depuis Eclipse.",
     "early-load": true,
     "dependencies": {
         "eclipse.eclipse-menu": {
