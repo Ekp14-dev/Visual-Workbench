@@ -7,7 +7,7 @@
     "name": "Visual Workbench",
     "version": "v0.4.1",
     "developer": "EKP",
-    "description": "Fonds vidéo du menu, musique MP3 et textures locales, pilotés depuis Eclipse.",
+    "description": "Fonds vidéo du menu et des écrans de navigation, audio et textures locales pilotés depuis Eclipse.",
     "early-load": true,
     "dependencies": {
         "eclipse.eclipse-menu": {
@@ -26,6 +26,12 @@
             "name": "Activer le remplacement des textures",
             "description": "Monte le dossier de textures locales avant le chargement des ressources. Redémarrez le jeu après une modification.",
             "default": true
+        },
+        "geode-mod-background": {
+            "type": "bool",
+            "name": "Fond vidéo dans la page Mods Geode",
+            "description": "Lit la vidéo sélectionnée dans Eclipse sur la page Mods Geode. La vidéo et son audio sont arrêtés quand cette option est désactivée.",
+            "default": false
         }
     }
 }
