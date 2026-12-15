@@ -2,7 +2,7 @@
 
 ![Logo de Visual Workbench](logo.png)
 
-**Auteur : EKP** · Mod Geode pour **Geometry Dash Windows**. Visual Workbench permet de choisir un fond vidéo pour le menu, de gérer la musique et de remplacer certaines textures locales. Les commandes média sont accessibles dans **Eclipse → Video / MP3** : pas de panneau séparé et pas de raccourci `O`.
+**Auteur : EKP** · Mod Geode pour **Geometry Dash Windows**. Visual Workbench permet de choisir un fond vidéo pour le menu principal et plusieurs écrans de navigation, de gérer la musique et de remplacer certaines textures locales. Les commandes média sont accessibles dans **Eclipse → Video / MP3** : pas de panneau séparé et pas de raccourci `O`.
 
 > **Identité :** nom affiché `Visual Workbench`, auteur `EKP`. L’identifiant Geode reste `oshi.visual-workbench` afin de conserver le dossier de configuration et les réglages des installations existantes. Ne le modifie pas pour une simple opération de rebranding.
 
@@ -13,27 +13,33 @@
 - **Geode :** 5.11.2.
 - **Eclipse :** v1.9.4 ou version compatible — dépendance obligatoire.
 - **Version fonctionnelle testée :** le mainteneur a compilé le code et a confirmé, capture à l’appui, que la vidéo de menu remplit désormais l’écran. Le test visuel couvre le clip utilisé pour corriger le cadrage; il ne constitue pas un test exhaustif de tous les codecs, résolutions ou pistes audio.
-- **Cette révision de présentation :** elle ajoute la nouvelle identité, le logo et la documentation; elle doit être recompilée pour que ces changements apparaissent dans le jeu. Aucun nouveau test de cette révision n’est revendiqué ici.
+- **Extension des fonds d’écran (travail en cours) :** le code source ajoute les couches Geometry Dash et l’intégration au fond Mods Geode. Cette extension n’a pas encore été compilée ni validée en jeu dans cet environnement; voir [`changelog.md`](changelog.md).
 
 Les détails connus sur les essais précédents, les erreurs corrigées et les limites restantes sont dans [`changelog.md`](changelog.md).
 
 ## Fonctions
 
-### Fonds vidéo du menu
+### Fonds vidéo des écrans
 
-- Parcourir les fichiers MP4 présents dans le dossier du mod, les afficher par pages de six et sélectionner le fichier voulu depuis Eclipse.
-- Actualiser la liste après l’ajout ou la suppression d’un fichier.
-- Ouvrir le dossier vidéo directement depuis Eclipse.
+- La vidéo sélectionnée dans Eclipse est utilisée pour le menu principal et les écrans **CreatorLayer**, **Saved Levels**, **My Levels**, **Map Packs**, **Featured**, **Top Lists**, **Quick Search** et les **classements**.
+- Actualiser la liste après l’ajout ou la suppression d’un fichier MP4; elle reste paginée par groupes de six.
 - Répéter la vidéo sélectionnée ou, si la répétition est désactivée, passer au MP4 suivant à la fin.
-- Effacer la sélection pour revenir au fond normal de Geometry Dash.
-- Dessiner la vidéo derrière les éléments du menu : les boutons et l’interface restent au premier plan.
-- Le rendu concerne le menu principal (`MenuLayer`), pas les niveaux. La vidéo est mise à l’échelle uniformément pour couvrir le viewport; si son ratio diffère de celui de l’écran, les bords en excès sont centrés et rognés plutôt que l’image déformée.
+- Effacer la sélection pour revenir au fond Geometry Dash normal.
+- Le rendu et la teinte restent sous l’interface. L’image est mise à l’échelle uniformément pour couvrir le viewport; si son ratio diffère de celui de l’écran, les bords en excès sont centrés et rognés plutôt que l’image déformée.
+- Teintes approuvées : CreatorLayer bleu `#2588FF` (12 %); Saved Levels/My Levels cyan `#26C6DA` (12 %); Map Packs, Featured, Top Lists, Quick Search et classements bleu-violet `#5B6EFF` (10 %).
+
+### Page Mods Geode
+
+- Le réglage Geode **Fond vidéo dans la page Mods Geode** est **désactivé par défaut**.
+- Quand il est activé, il utilise le même MP4 sélectionné dans Eclipse et applique la teinte mauve `#AA73D8` à 10 %.
+- Quand il est désactivé, la lecture vidéo et l’audio gérés par Visual Workbench sont arrêtés et le fond de thème Geode est restauré.
 
 ### Musique
 
 - Sélectionner un MP3 distinct dans Eclipse et l’utiliser comme remplacement audio.
 - Quand le remplacement MP3 est désactivé, le mod essaie d’utiliser la piste audio du MP4 si elle est présente et décodable.
 - L’extraction audio du MP4 s’effectue en arrière-plan vers un cache WAV temporaire. Lorsque l’audio est prêt, la lecture vidéo redémarre au début afin de resynchroniser l’image et le son.
+- Le lecteur audio est partagé entre les écrans pris en charge afin de ne pas interrompre la piste lors d’une transition; l’arrêt est différé brièvement pour laisser la couche suivante reprendre la lecture.
 - Le cache audio temporaire est nettoyé au chargement du mod et à la fermeture du jeu.
 - Le mod ne remplace ni ne modifie `Resources/menuLoop.mp3` sur le disque.
 
@@ -52,6 +58,7 @@ Les détails connus sur les essais précédents, les erreurs corrigées et les l
 5. Copie les fichiers directement dans les dossiers ouverts. Les sous-dossiers ne sont pas parcourus.
 6. Reviens dans Eclipse, clique sur **Actualiser les listes de médias**, puis choisis la ligne correspondant au nom du fichier.
 7. Pour un MP3 séparé : sélectionne-le, puis active **Utiliser le MP3 sélectionné à la place du son vidéo**. Si cette option reste désactivée, le MP4 est utilisé comme source audio lorsqu’il le permet.
+8. Pour afficher la vidéo sur la page Mods Geode, active **Fond vidéo dans la page Mods Geode** dans les réglages du mod. L’option est désactivée par défaut; la désactiver arrête la vidéo et l’audio du fond.
 
 Les listes montrent six fichiers à la fois. Utilise **Page précédente/suivante** pour parcourir les autres fichiers. L’étiquette **Vidéo sélectionnée** et la ligne **État vidéo** indiquent ce qui est actif et l’état du décodage.
 
@@ -62,7 +69,7 @@ Tous les fichiers média sont stockés dans le dossier de configuration Geode du
 ```text
 <Geode config>/oshi.visual-workbench/
 ├── media/
-│   ├── videos/       MP4 lus comme fonds du menu
+│   ├── videos/       MP4 lus comme fonds des écrans pris en charge
 │   ├── mp3/          MP3 sélectionnables comme remplacement audio
 │   ├── audio-cache/  cache WAV temporaire extrait des MP4
 │   └── menu-video-decoded-first-frame.bmp  image de diagnostic du premier rendu
@@ -147,7 +154,7 @@ mod.json                         métadonnées Geode et dépendance Eclipse
 about.md                         description affichée dans Geode
 logo.png                         icône du mod
 changelog.md                     historique des versions et incidents connus
-src/main.cpp                     menus Eclipse, sélection et rendu du fond
+src/main.cpp                     couches Geometry Dash, audio partagé, teintes, Mods Geode et commandes Eclipse
 src/media/WinVideoDecoder.*      décodage vidéo Media Foundation
 src/media/WinAudioDecoder.*      extraction audio Media Foundation
 converter/                       convertisseur vidéo local basé sur FFmpeg WebAssembly
