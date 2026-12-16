@@ -4,13 +4,15 @@ Ce journal distingue les changements vérifiés des essais qui n’ont pas fonct
 
 ## Portage multi-plateforme — non versionné, préparation en cours
 
-Les modifications ci-dessous préparent les profils GD 2.2081/Geode 5.11.2 et GD 2.2091/Geode 6.1.0 pour Windows x64, macOS, iOS, Android32 et Android64. Elles ne constituent pas encore une release compatible : aucun des builds de cible n’a été exécuté ni confirmé ici, et les backends mobiles doivent encore être testés sur appareils réels.
+Les modifications ci-dessous préparent les profils GD 2.2081/Geode 5.11.2 et GD 2.2091/Geode 6.1.0 pour Windows x64, macOS, iOS, Android32 et Android64. Le premier smoke run CI a passé 8 builds sur 10 (Windows, macOS et Android pour les deux pistes); les deux builds iOS ont échoué. Les deux causes sont maintenant identifiées et les contournements sont dans le workspace, mais ils attendent un nouveau run CI. Il ne s’agit pas encore d’une release compatible, et les backends mobiles doivent encore être testés sur appareils réels.
 
 - Ajout d’une interface commune `VideoDecoder` / `AudioDecoder` et d’une fabrique par plateforme.
 - Ajout des backends AVFoundation macOS/iOS et Android NDK MediaCodec/MediaExtractor/AImageReader, en plus de Media Foundation Windows. Android est configuré avec Android API 24 minimum.
 - Ajout d’un adaptateur de chemins Geode v5/v6 et d’un générateur de métadonnées CI qui laisse intact le `mod.json` publié à la racine.
 - Ajout d’un workflow manuel de compilation des dix cibles et d’un pipeline prévu pour combiner cinq binaires par version de GD puis livrer un ZIP unique; Android est explicitement ciblé sur API 24 minimum.
 - Adaptation de l’appel `FMODAudioEngine::playMusic` à la différence `gd::string` (Geode 5) / `std::string` (Geode 6).
+- Après le premier smoke run, remplacement de `FMODAudioEngine::stopMusic(0)` par `stopChannel(0)` pour éviter le symbole absent du binding iOS GD 2.2091; le correctif local attend un nouveau build CI.
+- Ajout d’un contournement CMake iOS/Geode 5 qui pré-inclut `Geode/fmod/fmod.hpp` pour la cible `GeodeBindings`, dont `GeneratedSource.cpp` utilisait des types FMOD non déclarés sur GD 2.2081; ce changement doit aussi être confirmé par CI.
 - Ajout de limites de dimensions vidéo et d’erreurs explicites quand une piste vidéo ne produit aucune image; ces garde-fous ne remplacent pas les essais sur appareils.
 - Durcissement du contrôle de package : les noms complets `.dylib` et `.ios.dylib` sont vérifiés séparément afin qu’un binaire iOS ne masque pas l’absence du binaire macOS.
 - Ajout de tests synthétiques de packaging, y compris le cas de régression macOS/iOS; aucun `.geode` universel ni ZIP de release réel n’a été produit.
@@ -26,7 +28,7 @@ Cette extension est ajoutée au dossier de travail après les livrables v0.4.1; 
 - Correction après le premier build Windows : `NodeProvidingEvent::send(CCNode*&)` causait un symbole non résolu au linkage. La demande du fond est maintenant dispatchée par la méthode inline de la base `GlobalEvent`, après résolution explicite du thème actif; il faut relancer le build pour confirmer la correction.
 - Déplacement de la lecture audio vers un service partagé et conservation du lecteur pendant les transitions entre couches prises en charge.
 - La sélection vidéo reste celle déjà enregistrée par Eclipse (`selected-video`); aucun nom de MP4 n’est codé en dur.
-- **Validation restante :** le SDK Geode n’est pas installé dans cet environnement (`GEODE_SDK` absent). Le premier build Windows a échoué au linkage sur le symbole indiqué ci-dessus; la correction est apportée dans la source mais doit être confirmée par un nouveau build. Les hooks, l’ordre d’affichage et la continuité audio restent à tester sur Geometry Dash 2.2081/Geode 5.11.2.
+- **Validation restante :** le SDK Geode n’est pas installé dans cet environnement (`GEODE_SDK` absent). La correction du symbole a depuis passé les builds Windows du premier smoke test. Les hooks, l’ordre d’affichage et la continuité audio restent à tester en jeu sur Geometry Dash 2.2081/Geode 5.11.2.
 
 ## 0.4.1 — Rebranding et documentation — release publiée
 
