@@ -10,12 +10,13 @@
 
 - **Release publiée vérifiée :** `v0.4.1`, Geometry Dash 2.2081, Geode 5.11.2, Windows 64 bits. La validation vidéo en jeu ne couvre pas tous les codecs, résolutions ou pistes audio.
 - **Préparation en cours :** deux profils distincts — GD 2.2081 / Geode 5.11.2 et GD 2.2091 / Geode 6.1.0 — pour Windows x64, macOS, iOS, Android 32 bits et Android 64 bits.
-- **Décodeurs présents dans le code :** Media Foundation (Windows), AVFoundation (macOS/iOS) et MediaCodec/MediaExtractor avec AImageReader (Android). Les backends Apple et Android n’ont pas encore été confirmés par un build CI et des essais en jeu; ne considère donc pas ces cibles comme validées.
+- **Premier smoke test CI :** 8 des 10 builds cible/version ont réussi (Windows, macOS, Android32 et Android64 pour les deux pistes); les tests synthétiques de packaging ont aussi réussi. Les deux builds iOS ont échoué. Pour GD 2.2091, le linker signale `FMODAudioEngine::stopMusic(int)` absent; le code utilise maintenant `stopChannel(0)`, à pousser et retester. Pour GD 2.2081, l’échec vient de `GeodeBindings/GeneratedSource.cpp` où les types FMOD ne sont pas déclarés; CMake force maintenant l’inclusion de `Geode/fmod/fmod.hpp` uniquement pour iOS/Geode 5. Ce contournement reste à pousser et retester.
+- **Décodeurs présents dans le code :** Media Foundation (Windows), AVFoundation (macOS/iOS) et MediaCodec/MediaExtractor avec AImageReader (Android). Les builds CI sont des contrôles de compilation uniquement; aucun test en jeu sur appareils n’a été fait et aucune cible n’est encore déclarée validée.
 - **Android :** les backends utilisant `AImageReader` demandent Android API 24 ou ultérieur.
 - **Eclipse :** v1.9.4 ou version compatible — dépendance obligatoire.
 - **Linux :** reporté, conformément à la portée décidée.
 
-Une ancienne compilation Windows a échoué au linkage sur `NodeProvidingEvent::send(CCNode*&)`; le code appelle maintenant la méthode inline héritée de `GlobalEvent`. Un build complet qui confirme ce correctif reste à exécuter. Voir [`changelog.md`](changelog.md) et [`PORTAGE-2.2091-MULTIPLATEFORME.md`](PORTAGE-2.2091-MULTIPLATEFORME.md).
+Une ancienne compilation Windows avait échoué au linkage sur `NodeProvidingEvent::send(CCNode*&)`; le code appelle maintenant la méthode inline héritée de `GlobalEvent`. Les deux builds Windows du premier smoke test passent, ce qui confirme cette correction. Voir [`changelog.md`](changelog.md) et [`PORTAGE-2.2091-MULTIPLATEFORME.md`](PORTAGE-2.2091-MULTIPLATEFORME.md).
 
 ## Fonctions
 
