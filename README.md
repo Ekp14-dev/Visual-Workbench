@@ -1,179 +1,245 @@
 # Visual Workbench
 
-![Logo de Visual Workbench](logo.png)
+![Visual Workbench logo](logo.png)
 
-**Auteur : EKP** · Mod Geode pour Geometry Dash. Visual Workbench permet de choisir un fond vidéo pour le menu principal et plusieurs écrans de navigation, de gérer la musique et de remplacer certaines textures locales. Les commandes média sont accessibles dans **Eclipse → Video / MP3** : pas de panneau séparé et pas de raccourci `O`.
+<p align="center">
+  <a href="https://github.com/Ekp14-dev/Visual-Workbench/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/Ekp14-dev/Visual-Workbench?style=for-the-badge&label=latest%20release"></a>
+  <a href="https://github.com/Ekp14-dev/Visual-Workbench/releases"><img alt="Total release downloads" src="https://img.shields.io/github/downloads/Ekp14-dev/Visual-Workbench/total?style=for-the-badge&label=downloads"></a>
+  <a href="https://github.com/Ekp14-dev/Visual-Workbench/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/Ekp14-dev/Visual-Workbench?style=for-the-badge&label=stars"></a>
+  <a href="https://github.com/Ekp14-dev/Visual-Workbench/forks"><img alt="GitHub forks" src="https://img.shields.io/github/forks/Ekp14-dev/Visual-Workbench?style=for-the-badge&label=forks"></a>
+  <a href="https://github.com/Ekp14-dev/Visual-Workbench/actions/workflows/platform-port-smoke.yml"><img alt="Platform smoke test status" src="https://img.shields.io/github/actions/workflow/status/Ekp14-dev/Visual-Workbench/platform-port-smoke.yml?branch=main&style=for-the-badge&label=platform%20smoke%20test"></a>
+</p>
 
-> **Identité :** nom affiché `Visual Workbench`, auteur `EKP`. L’identifiant Geode reste `oshi.visual-workbench` afin de conserver le dossier de configuration et les réglages des installations existantes. Ne le modifie pas pour une simple opération de rebranding.
+<p align="center">
+  <a href="https://github.com/Ekp14-dev/Visual-Workbench"><img alt="Approximate repository visitor count" src="https://visitor-badge.laobi.icu/badge?page_id=Ekp14-dev.Visual-Workbench"></a>
+</p>
 
-## Compatibilité et état des tests
+**By EKP** · A Geode mod for [Geometry Dash](https://store.steampowered.com/app/322170/Geometry_Dash/), built with the [Geode project](https://github.com/geode-sdk/geode). Visual Workbench lets you choose video backgrounds for the main menu and supported navigation screens, manage music, and override selected local textures. Media controls are available in **Eclipse → Video / MP3**; there is no separate panel and no `O` hotkey.
 
-- **Release publiée vérifiée :** `v0.4.1`, Geometry Dash 2.2081, Geode 5.11.2, Windows 64 bits. La validation vidéo en jeu ne couvre pas tous les codecs, résolutions ou pistes audio.
-- **Préparation en cours :** deux profils distincts — GD 2.2081 / Geode 5.11.2 et GD 2.2091 / Geode 6.1.0 — pour Windows x64, macOS, iOS, Android 32 bits et Android 64 bits.
-- **Premier smoke test CI :** 8 des 10 builds cible/version ont réussi (Windows, macOS, Android32 et Android64 pour les deux pistes); les tests synthétiques de packaging ont aussi réussi. Les deux builds iOS ont échoué. Pour GD 2.2091, le linker signale `FMODAudioEngine::stopMusic(int)` absent; le code utilise maintenant `stopChannel(0)`, à pousser et retester. Pour GD 2.2081, l’échec vient de `GeodeBindings/GeneratedSource.cpp` où les types FMOD ne sont pas déclarés; CMake force maintenant l’inclusion de `Geode/fmod/fmod.hpp` uniquement pour iOS/Geode 5. Ce contournement reste à pousser et retester.
-- **Décodeurs présents dans le code :** Media Foundation (Windows), AVFoundation (macOS/iOS) et MediaCodec/MediaExtractor avec AImageReader (Android). Les builds CI sont des contrôles de compilation uniquement; aucun test en jeu sur appareils n’a été fait et aucune cible n’est encore déclarée validée.
-- **Android :** les backends utilisant `AImageReader` demandent Android API 24 ou ultérieur.
-- **Eclipse :** v1.9.4 ou version compatible — dépendance obligatoire.
-- **Linux :** reporté, conformément à la portée décidée.
+> **Project identity:** The display name is `Visual Workbench` and the developer is `EKP`. The Geode ID remains `oshi.visual-workbench` so existing installations keep their configuration folder and settings. Do not change this ID as part of a simple rebrand.
 
-Une ancienne compilation Windows avait échoué au linkage sur `NodeProvidingEvent::send(CCNode*&)`; le code appelle maintenant la méthode inline héritée de `GlobalEvent`. Les deux builds Windows du premier smoke test passent, ce qui confirme cette correction. Voir [`changelog.md`](changelog.md) et [`PORTAGE-2.2091-MULTIPLATEFORME.md`](PORTAGE-2.2091-MULTIPLATEFORME.md).
+> **Metrics note:** Stars, downloads, release version, forks, and CI status use live badges. The visitor counter is provided by a third party and is approximate; it counts badge requests, not verified unique people. GitHub's official [repository traffic graph](https://docs.github.com/en/repositories/viewing-activity-and-data-for-your-repository/viewing-traffic-to-a-repository) is available to people with push access and covers the previous 14 days.
 
-## Fonctions
+## Compatibility and release status
 
-### Fonds vidéo des écrans
+| Geometry Dash | Geode | CI targets | Current status |
+| --- | --- | --- | --- |
+| 2.2081 | 5.11.2 | Windows x64, macOS, iOS, Android 32-bit, Android 64-bit | All five compile/link jobs passed in the latest smoke test; full runtime coverage is still pending. |
+| 2.2091 | 6.1.0 | Windows x64, macOS, iOS, Android 32-bit, Android 64-bit | All five compile/link jobs passed in the latest smoke test; full runtime coverage is still pending. |
 
-- La vidéo sélectionnée dans Eclipse est utilisée pour le menu principal et les écrans **CreatorLayer**, **Saved Levels**, **My Levels**, **Map Packs**, **Featured**, **Top Lists**, **Quick Search** et les **classements**.
-- Actualiser la liste après l’ajout ou la suppression d’un fichier MP4; elle reste paginée par groupes de six.
-- Répéter la vidéo sélectionnée ou, si la répétition est désactivée, passer au MP4 suivant à la fin.
-- Effacer la sélection pour revenir au fond Geometry Dash normal.
-- Le rendu et la teinte restent sous l’interface. L’image est mise à l’échelle uniformément pour couvrir le viewport; si son ratio diffère de celui de l’écran, les bords en excès sont centrés et rognés plutôt que l’image déformée.
-- Teintes approuvées : CreatorLayer bleu `#2588FF` (12 %); Saved Levels/My Levels cyan `#26C6DA` (12 %); Map Packs, Featured, Top Lists, Quick Search et classements bleu-violet `#5B6EFF` (10 %).
+- **Published release:** [V0.5.0](https://github.com/Ekp14-dev/Visual-Workbench/releases/tag/V0.5.0) contains ten separate platform ZIPs: five targets for each Geometry Dash track. Choose the archive matching both your game version and operating system.
+- **Smoke test:** all 10 target builds and the packaging-tooling tests passed in [Platform port compile smoke test #2](https://github.com/Ekp14-dev/Visual-Workbench/actions/runs/49680816097). The iOS build fixes are included in that successful run.
+- **Universal bundle:** the final combine step did not complete because `changelog.md` differs between platform packages. The release therefore contains individual platform packages, not two universal `.geode` files or a single combined ZIP. The compile results remain green; the outstanding issue is package-file consistency during combination.
+- CI results confirm compilation and linking only. They do not replace in-game testing on every supported platform, device, codec, resolution, or audio track.
+- **Android:** the NDK backends use `AImageReader` and require Android API 24 or later.
+- **Eclipse:** v1.9.4 or a compatible version is a required in-game dependency.
+- **Linux:** deferred; it is not part of the current target matrix.
 
-### Page Mods Geode
+The checked-in root `mod.json` is intentionally unchanged: it remains the published v0.4.1 profile for Windows x64 / Geometry Dash 2.2081 / Geode 5.11.2. CI generates target-specific metadata in disposable runners. See the [changelog](changelog.md) and the [multiplatform porting notes (French)](PORTAGE-2.2091-MULTIPLATEFORME.md) for additional history.
 
-- Le réglage Geode **Fond vidéo dans la page Mods Geode** est **désactivé par défaut**.
-- Quand il est activé, il utilise le même MP4 sélectionné dans Eclipse et applique la teinte mauve `#AA73D8` à 10 %.
-- Quand il est désactivé, la lecture vidéo et l’audio gérés par Visual Workbench sont arrêtés et le fond de thème Geode est restauré.
+## Features
 
-### Musique
+### Video backgrounds
 
-- Sélectionner un MP3 distinct dans Eclipse et l’utiliser comme remplacement audio.
-- Quand le remplacement MP3 est désactivé, le mod essaie d’utiliser la piste audio du MP4 si elle est présente et décodable.
-- L’extraction audio du MP4 s’effectue en arrière-plan vers un cache WAV temporaire. Lorsque l’audio est prêt, la lecture vidéo redémarre au début afin de resynchroniser l’image et le son.
-- Le lecteur audio est partagé entre les écrans pris en charge afin de ne pas interrompre la piste lors d’une transition; l’arrêt est différé brièvement pour laisser la couche suivante reprendre la lecture.
-- Le cache audio temporaire est nettoyé au chargement du mod et à la fermeture du jeu.
-- Le mod ne remplace ni ne modifie `Resources/menuLoop.mp3` sur le disque.
+- The video selected in Eclipse can be used on the main menu and supported screens: `CreatorLayer`, `Saved Levels`, `My Levels`, `Map Packs`, `Featured`, `Top Lists`, `Quick Search`, and leaderboards.
+- Refresh the media list after adding or removing an MP4. The list is paginated, showing six files at a time.
+- Loop the selected video, or play the next MP4 when looping is disabled.
+- Clear the selection to restore the normal Geometry Dash background.
+- Video and tint render beneath the interface. The image is uniformly scaled to cover the viewport; excess edges are centered and cropped rather than stretching the image.
+- Screen tints: CreatorLayer blue `#2588FF` (12%); Saved Levels and My Levels cyan `#26C6DA` (12%); Map Packs, Featured, Top Lists, Quick Search, and leaderboards blue-violet `#5B6EFF` (10%).
 
-### Remplacement local de textures
+### Geode Mods page
 
-- Le mod peut monter le dossier `texture-pack` avant le chargement des ressources.
-- Place les PNG/PLIST sous les noms de ressources d’origine, puis redémarre Geometry Dash.
-- Certains mods chargent leurs textures avec un système personnalisé qui peut contourner le pack local; le remplacement n’est donc pas garanti pour chaque ressource.
+- The **Video background on Geode Mods page** setting is disabled by default.
+- When enabled, it uses the same MP4 selected in Eclipse and applies a mauve tint `#AA73D8` at 10% opacity.
+- When disabled, Visual Workbench stops its video and audio playback and restores the Geode theme background.
 
-## Installation et première utilisation
+### Music
 
-1. Installe Geode pour Geometry Dash 2.2081 sur Windows.
-2. Installe Eclipse v1.9.4 ou compatible. Il s’agit d’une dépendance obligatoire.
-3. Construis ou récupère le paquet `.geode` de Visual Workbench et installe-le avec Geode.
-4. Lance le jeu, ouvre **Eclipse → Video / MP3**, puis clique sur **Ouvrir le dossier des vidéos MP4** ou **Ouvrir le dossier de musique MP3**.
-5. Copie les fichiers directement dans les dossiers ouverts. Les sous-dossiers ne sont pas parcourus.
-6. Reviens dans Eclipse, clique sur **Actualiser les listes de médias**, puis choisis la ligne correspondant au nom du fichier.
-7. Pour un MP3 séparé : sélectionne-le, puis active **Utiliser le MP3 sélectionné à la place du son vidéo**. Si cette option reste désactivée, le MP4 est utilisé comme source audio lorsqu’il le permet.
-8. Pour afficher la vidéo sur la page Mods Geode, active **Fond vidéo dans la page Mods Geode** dans les réglages du mod. L’option est désactivée par défaut; la désactiver arrête la vidéo et l’audio du fond.
+- Select a separate MP3 in Eclipse and use it as the replacement soundtrack.
+- If MP3 replacement is disabled, the mod tries to use the MP4's audio track when one is present and decodable.
+- MP4 audio is extracted in the background to a temporary WAV cache. When the audio is ready, video playback restarts from the beginning to resynchronize picture and sound.
+- The audio player is shared across supported screens so transitions do not interrupt playback; stopping is delayed briefly to let the next screen take over.
+- The temporary audio cache is cleared when the mod loads and when the game closes.
+- The mod does not replace or modify `Resources/menuLoop.mp3` on disk.
 
-Les listes montrent six fichiers à la fois. Utilise **Page précédente/suivante** pour parcourir les autres fichiers. L’étiquette **Vidéo sélectionnée** et la ligne **État vidéo** indiquent ce qui est actif et l’état du décodage.
+### Local texture overrides
 
-## Dossiers et fichiers créés
+- The mod can mount the `texture-pack` folder before game resources load.
+- Place PNG/PLIST files there using the original resource names, then restart Geometry Dash.
+- Some mods load textures through custom systems that can bypass the local pack, so not every resource is guaranteed to be replaceable.
 
-Tous les fichiers média sont stockés dans le dossier de configuration Geode du mod. L’identifiant stable détermine le chemin :
+## Installation and first use
+
+1. Install Geometry Dash and the Geode version matching the package you intend to use:
+   - Geometry Dash 2.2081 → Geode 5.11.2.
+   - Geometry Dash 2.2091 → Geode 6.1.0.
+2. Install Eclipse v1.9.4 or a compatible version. Eclipse is required.
+3. Open the [V0.5.0 release](https://github.com/Ekp14-dev/Visual-Workbench/releases/tag/V0.5.0) and download the ZIP matching your Geometry Dash version and platform, for example `geode-22081-win64.zip` or `geode-22091-ios.zip`.
+4. Extract the included `.geode` package and install it with Geode.
+5. Launch the game and open **Eclipse → Video / MP3**. Use the mod controls to open the MP4 video or MP3 music folder.
+6. Copy media files directly into the opened folders. Nested folders are not scanned.
+7. Return to Eclipse, refresh the media lists, and select the desired file.
+8. To use a separate MP3, select it and enable the MP3 replacement option. If that option is disabled, the MP4 is used as the audio source when possible.
+9. To show video on the Geode Mods page, enable the corresponding setting in Visual Workbench's settings. It is off by default; disabling it stops the background video and audio.
+
+Media lists show six files at a time. Use the previous/next controls to browse more files. The selected-video indicator and video status report what is active and whether decoding is working.
+
+## Files created at runtime
+
+All media is stored in the mod's Geode configuration folder. The stable mod ID determines its path:
 
 ```text
 <Geode config>/oshi.visual-workbench/
 ├── media/
-│   ├── videos/       MP4 lus comme fonds des écrans pris en charge
-│   ├── mp3/          MP3 sélectionnables comme remplacement audio
-│   ├── audio-cache/  cache WAV temporaire extrait des MP4
-│   └── menu-video-decoded-first-frame.bmp  image de diagnostic du premier rendu
-└── texture-pack/     PNG/PLIST de remplacement local
+│   ├── videos/       MP4 files used as backgrounds on supported screens
+│   ├── mp3/          MP3 files available as replacement audio
+│   ├── audio-cache/  temporary WAV audio extracted from MP4 files
+│   └── menu-video-decoded-first-frame.bmp  diagnostic image of the first decoded frame
+└── texture-pack/     local PNG/PLIST texture overrides
 ```
 
-Le BMP de diagnostic est remplacé au prochain chargement vidéo. Il sert à distinguer un problème de pixels décodés d’un problème d’affichage; il n’est pas nécessaire à la lecture et peut être supprimé. Le journal Geode consigne également les dimensions, stride, taille de texture, échelle et coordonnées de rendu.
+The diagnostic BMP is overwritten when another video is loaded. It helps distinguish decoded-pixel issues from rendering issues; it is not required for playback and can be deleted. The Geode log also records dimensions, stride, texture size, scale, and render coordinates.
 
-## Formats vidéo et convertisseur fourni
+## Video formats and the included converter
 
-Les décodeurs natifs lisent la première piste vidéo et convertissent ses images en RGBA pour le rendu Cocos : Media Foundation sur Windows, AVFoundation sur macOS/iOS, et MediaCodec avec AImageReader sur Android. Le profil recommandé sur toutes les cibles est :
+The native decoders read the first video track and convert frames to RGBA for Cocos rendering: Media Foundation on Windows, AVFoundation on macOS/iOS, and MediaCodec/MediaExtractor with AImageReader on Android. Recommended settings across targets:
 
-- conteneur **MP4**;
-- vidéo **H.264/AVC**, pixel format **YUV 4:2:0 (`yuv420p`)**;
-- fréquence raisonnable; la lecture limite les mises à jour du fond à environ **30 images/s**;
-- audio du MP4 en **AAC-LC**, si la source contient une piste audio.
+- **Container:** MP4.
+- **Video:** H.264/AVC with `yuv420p` pixel format.
+- **Frame rate:** a reasonable rate; background updates are limited to about 30 frames per second.
+- **MP4 audio:** AAC-LC, if the source contains an audio track.
 
-Les codecs acceptés dépendent des capacités du système et de l’appareil. Media Foundation dépend des codecs Windows; Android dépend des décodeurs MediaCodec présents sur l’appareil. D’autres encodages MP4 peuvent fonctionner, mais ne sont pas garantis; si une vidéo refuse de démarrer, convertis-la vers le profil ci-dessus. Les profils mobiles doivent encore passer les essais CI et appareils réels avant d’être annoncés comme validés.
+Supported codecs depend on the operating system and device. Media Foundation relies on codecs installed on Windows; Android relies on the device's MediaCodec decoders. Other MP4 encodings may work but are not guaranteed. If a video will not start, convert it to the profile above. Mobile backends still need real-device runtime testing.
 
-Le projet comprend une application de conversion locale dans [`converter/`](converter/). Elle accepte MP4, M4V, MOV, MKV, WebM et AVI. Depuis ce dossier :
+The repository includes a local video-conversion app in [`converter/`](converter/). It accepts MP4, M4V, MOV, MKV, WebM, and AVI. From that directory, run:
 
 ```sh
 npm install
 npm run dev
 ```
 
-Le site conserve le ratio source et propose une taille maximale de 1080p, 720p ou 480p. La sortie vidéo est H.264/AVC (`yuv420p`), plafonnée à 30 i/s; le son inclus est AAC-LC, 160 kbit/s, 44,1 kHz stéréo. L’export MP3 séparé, à 192 kbit/s, 44,1 kHz stéréo, est facultatif. Si la source n’a pas de son, seul le MP4 est créé; si l’export MP3 échoue, l’audio AAC reste dans le MP4. `npm run build` génère la version statique du site.
+The app preserves the source aspect ratio and offers maximum sizes of 1080p, 720p, or 480p. Video output is H.264/AVC (`yuv420p`), capped at 30 fps. Included audio is AAC-LC at 160 kbit/s, 44.1 kHz stereo. A separate 192 kbit/s, 44.1 kHz stereo MP3 export is optional. If the source has no audio, only an MP4 is created; if MP3 export fails, AAC audio remains in the MP4. `npm run build` creates the static site.
 
-**Confidentialité du convertisseur :** le fichier vidéo choisi n’est pas envoyé à un serveur; FFmpeg s’exécute dans le navigateur via WebAssembly. Au premier lancement, le navigateur télécharge toutefois le moteur FFmpeg depuis jsDelivr (environ 32 Mo), donc une connexion Internet est nécessaire à ce moment-là. Les fichiers téléchargés sont à copier dans `media/videos` et, si besoin, `media/mp3`.
+**Converter privacy:** the selected video file is not uploaded to a server; FFmpeg runs in the browser through WebAssembly. On first launch, the browser downloads the FFmpeg engine from jsDelivr (about 32 MB), so an Internet connection is needed at that time. Copy downloaded files into `media/videos` and, if needed, `media/mp3`.
 
-## Dépannage
+## Troubleshooting
 
-### Aucun fichier n’apparaît dans Eclipse
+### No files appear in Eclipse
 
-- Vérifie que le fichier est directement dans `media/videos` ou `media/mp3` et possède l’extension `.mp4` ou `.mp3`.
-- Clique sur **Actualiser les listes de médias**.
-- Si le fichier a été déplacé après sélection, sélectionne-le à nouveau.
+- Make sure the file is directly inside `media/videos` or `media/mp3` and has the `.mp4` or `.mp3` extension.
+- Refresh the media lists.
+- If a file was moved after selection, select it again.
 
-### Le fond vidéo ne démarre pas
+### The video background does not start
 
-- Attends quelques secondes et lis la ligne **État vidéo**.
-- Vérifie le journal Geode. Le backend Windows consigne le format, la taille du buffer et le stride Media Foundation; les backends mobiles rapportent les erreurs natives. Le mod journalise aussi les dimensions de texture et les transformations Cocos.
-- Essaie une conversion MP4 H.264/AVC en `yuv420p`.
-- Si l’image du premier décodage est incorrecte, compare `menu-video-decoded-first-frame.bmp` avec la source. Si le BMP est correct mais l’image du jeu ne l’est pas, le souci est probablement après le décodage, dans le chemin de texture ou de rendu.
+- Wait a few seconds and check the video status.
+- Check the Geode log. The Windows backend reports the Media Foundation format, buffer size, and stride; mobile backends report native errors. The mod also logs texture dimensions and Cocos transforms.
+- Try converting the video to MP4 H.264/AVC with `yuv420p`.
+- If the first decoded frame looks wrong, compare `menu-video-decoded-first-frame.bmp` with the source. If the BMP is correct but the in-game image is not, the issue is likely downstream of decoding, in texture upload or rendering.
 
-### Il n’y a pas de son
+### There is no sound
 
-- Vérifie qu’une piste audio existe dans le MP4 et que le décodeur natif du système peut la lire.
-- Pour le remplacement séparé, choisis d’abord un MP3, puis active son option dans Eclipse.
-- Si l’extraction audio du MP4 échoue, convertis le son en MP3 et utilise le remplacement MP3.
+- Check that the MP4 contains an audio track and that the system's native decoder can read it.
+- For separate replacement audio, select an MP3 first and then enable its replacement option in Eclipse.
+- If MP4 audio extraction fails, convert the audio to MP3 and use the separate MP3 replacement.
 
-### Une texture ne change pas
+### A texture does not change
 
-- Vérifie le nom et le chemin de ressource d’origine, puis redémarre le jeu.
-- Certaines ressources sont chargées par des méthodes personnalisées et ne passent pas par le pack monté par le mod.
+- Check the original resource name and path, then restart the game.
+- Some resources are loaded by custom methods and do not use the pack mounted by the mod.
 
-## Construire le mod
+## Building and CI
 
-Le dépôt conserve le profil racine Windows x64 / GD 2.2081 / Geode 5.11.2. Le workflow `.github/workflows/build.yml` produit toujours l’artefact Windows historique `Visual-Workbench-Win64`.
+The root `mod.json` preserves the published Windows x64 / Geometry Dash 2.2081 / Geode 5.11.2 profile. The legacy `.github/workflows/build.yml` workflow still creates the historical `Visual-Workbench-Win64` artifact.
 
-La préparation multiplateforme utilise CMake, un compilateur C++23 et le SDK Geode de chaque piste. `.github/workflows/platform-port-smoke.yml` vérifie manuellement les dix combinaisons GD/plateforme sans publier de paquet. Après réussite de ces builds et validation en jeu, `.github/workflows/build-dual-gd-bundle.yml` peut construire les dix paquets, réunir les cinq binaires de chaque version dans deux `.geode`, puis fournir un seul artefact ZIP. Ce workflow ne crée pas de GitHub Release et ne soumet rien à l’Index Geode. Les numéros de version des deux paquets doivent être distincts et approuvés avant une vraie publication; les valeurs par défaut sont provisoires.
+The multiplatform builds use CMake, a C++23 compiler, and the matching Geode SDK:
 
-Pour Android, les backends utilisent `AImageReader`; les builds ciblent Android API 24 minimum. Linux n’est pas inclus.
+- `.github/workflows/platform-port-smoke.yml` manually compiles the ten game-version/platform combinations and runs packaging tests. The latest run passed all ten compile/link jobs.
+- `.github/workflows/build-dual-gd-bundle.yml` builds ten platform packages, combines the five platform binaries for each Geometry Dash version into two universal `.geode` files, and packages those into one ZIP. The latest run stopped at the combine stage because the `changelog.md` file differed between platform packages; use the individual release assets until that consistency issue is fixed.
 
-Les tests synthétiques des scripts de packaging peuvent être lancés depuis la racine avec `python -m unittest discover -s tests`. Ils contrôlent les métadonnées et la structure des archives factices, pas la compilation ou la compatibilité en jeu.
+The bundle workflow only creates a downloadable Actions artifact; it does not create a GitHub Release or submit either package to the Geode Index. Its default per-track mod versions are v0.4.2 for GD 2.2081 and v0.5.0 for GD 2.2091. The metadata-generation script writes temporary target metadata without changing the checked-in root `mod.json`.
 
-Les en-têtes publics de l’API Eclipse v1.9.4 sont conservés dans `include/eclipse.eclipse-menu/include` comme secours pour les builds où les dépendances Geode ne les ont pas déjà mis en cache. Eclipse reste une dépendance à installer dans le jeu; la présence de ces en-têtes ne remplace pas le mod Eclipse.
+Android builds use Android API 24 as the minimum. Linux is not included. Synthetic packaging tests can be run from the repository root:
 
-Pour compiler localement le profil Windows existant avec Geode CLI :
+```sh
+python -m unittest discover -s tests -v
+```
+
+These tests validate metadata and synthetic archive structures; they do not compile the game mod or prove in-game compatibility. Eclipse v1.9.4 public API headers are kept under `include/eclipse.eclipse-menu/include` as a deterministic fallback when Geode's dependency cache is missing them. The headers do not replace the Eclipse mod, which must still be installed in-game.
+
+To build the existing Windows profile locally with the Geode CLI:
 
 ```sh
 geode build
 ```
 
-Ou en utilisant CMake directement depuis la racine du dépôt :
+Or use CMake from the repository root:
 
 ```sh
 cmake -B build
 cmake --build build --config RelWithDebInfo
 ```
 
-Les builds Apple/Android et Geode 6 ne sont pas encore confirmés par le workflow ni par des essais en jeu. Le script `tools/prepare_target_metadata.py` génère les métadonnées temporaires nécessaires sans modifier le profil racine. Ce dépôt ne contient pas encore de `.geode` multiplateforme validé.
-
-## Organisation du dépôt
+## Repository layout
 
 ```text
-mod.json                         métadonnées Geode et dépendance Eclipse
-about.md                         description affichée dans Geode
-logo.png                         icône du mod
-changelog.md                     historique des versions et incidents connus
-src/main.cpp                     couches Geometry Dash, audio partagé, teintes, Mods Geode et commandes Eclipse
-src/compat/GeodeCompat.hpp       adaptation ciblée des chemins Geode v5/v6
-src/media/DecoderInterfaces.hpp  contrat commun des décodeurs vidéo/audio
-src/media/Win*Decoder.*          décodage vidéo/audio Media Foundation
-src/media/AppleMediaDecoder.mm   décodage AVFoundation sur macOS/iOS
-src/media/AndroidMediaDecoder.cpp décodage NDK MediaCodec/MediaExtractor sur Android
-.github/workflows/               builds Windows, smoke test et bundle multi-plateforme manuel
-converter/                       convertisseur vidéo local basé sur FFmpeg WebAssembly
-include/eclipse.eclipse-menu/    en-têtes de secours de l’API Eclipse
+.
+├── .github/workflows/
+│   ├── build.yml
+│   ├── build-dual-gd-bundle.yml
+│   └── platform-port-smoke.yml
+├── converter/
+│   ├── .gitignore
+│   ├── README.md
+│   ├── index.html
+│   ├── package-lock.json
+│   ├── package.json
+│   ├── vite.config.js
+│   └── src/
+│       ├── main.js
+│       └── style.css
+├── include/eclipse.eclipse-menu/
+│   ├── include/
+│   │   ├── components.hpp
+│   │   ├── config.hpp
+│   │   ├── eclipse.hpp
+│   │   ├── events.hpp
+│   │   ├── labels.hpp
+│   │   └── modules.hpp
+│   ├── LICENSE.md
+│   └── README.md
+├── src/
+│   ├── compat/GeodeCompat.hpp
+│   ├── media/
+│   │   ├── AndroidMediaDecoder.cpp
+│   │   ├── AppleMediaDecoder.mm
+│   │   ├── DecoderInterfaces.hpp
+│   │   ├── MediaDecoderFactory.cpp
+│   │   ├── WinAudioDecoder.cpp
+│   │   ├── WinAudioDecoder.hpp
+│   │   ├── WinVideoDecoder.cpp
+│   │   └── WinVideoDecoder.hpp
+│   └── main.cpp
+├── tests/
+│   └── test_package_dual_gd_release.py
+├── tools/
+│   ├── combine_platform_geodes.py
+│   ├── package_dual_gd_release.py
+│   ├── prepare_target_metadata.py
+│   └── stage_geode.py
+├── .gitignore
+├── CMakeLists.txt
+├── LICENSE
+├── PORTAGE-2.2091-MULTIPLATEFORME.md
+├── README.md
+├── about.md
+├── changelog.md
+├── logo.png
+├── mod.json
+└── release-targets.json
 ```
 
-## Licence et historique
+## License
 
-La licence des en-têtes Eclipse utilisés comme dépendance est incluse dans `include/eclipse.eclipse-menu/LICENSE.md`; elle ne couvre pas le code principal de Visual Workbench. Aucun fichier de licence distinct pour ce code n’est fourni dans cette source, donc ne déduis pas une licence de celle des en-têtes tiers. L’auteur doit préciser les conditions de redistribution avant publication.
-
-L’historique est écrit de façon à distinguer les faits vérifiés, les corrections confirmées en jeu et les anciens builds dont les numéros exacts n’ont pas été conservés : [`changelog.md`](changelog.md).
+Visual Workbench's project code is released under the **MIT License**; see [`LICENSE`](LICENSE). The vendored Eclipse API headers under `include/eclipse.eclipse-menu/` are third-party files under the **Eclipse Public License 2.0**; their separate terms are in [`include/eclipse.eclipse-menu/LICENSE.md`](include/eclipse.eclipse-menu/LICENSE.md). The MIT license for Visual Workbench does not replace or relicense those headers.
